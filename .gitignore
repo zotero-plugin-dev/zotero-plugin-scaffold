@@ -7,7 +7,7 @@ build
 .npmrc
 .env
 .scaffold
-
+tsconfig.ts*
 
 # design drafts
 docs/**/design/

@@ -59,9 +59,6 @@
   "engines": {
     "node": ">=22.8.0"
   },
-  "scripts": {
-    "build:tsc": "tsc --noEmit"
-  },
   "directories": {
     "lib": "dist"
   },
@@ -80,8 +77,6 @@
   "devDependencies": {
     "@commander-js/extra-typings": "catalog:dev",
     "@types/fs-extra": "catalog:dev",
-    "@types/node": "catalog:dev",
-    "tsdown": "catalog:dev",
-    "typescript": "catalog:dev"
+    "@types/node": "catalog:dev"
   }
 }

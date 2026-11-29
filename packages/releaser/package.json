@@ -39,9 +39,6 @@
   "engines": {
     "node": ">=22.8.0"
   },
-  "scripts": {
-    "build:tsc": "tsc --noEmit"
-  },
   "dependencies": {
     "@octokit/rest": "catalog:",
     "@zotero-plugin/config": "workspace:*",
@@ -53,10 +50,7 @@
     "tinyglobby": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "catalog:dev",
-    "tsdown": "catalog:dev",
-    "typescript": "catalog:dev",
-    "vitest": "catalog:dev"
+    "@types/node": "catalog:dev"
   },
   "directories": {
     "lib": "dist"
