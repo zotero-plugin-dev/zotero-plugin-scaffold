@@ -1,7 +1,7 @@
 {
   "name": "scaffold-playground",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.0",
   "private": true,
   "description": "A real Zotero plugin to debug scaffold by hand: `pnpm play dev`, `pnpm play build`, `pnpm play test`.",
   "repository": {

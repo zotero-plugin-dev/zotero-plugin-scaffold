@@ -1,7 +1,7 @@
 {
   "name": "zotero-plugin-scaffold-e2e",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.0",
   "private": true,
   "description": "End-to-end tests for zotero-plugin-scaffold: every command is run through its published bin and dist.",
   "scripts": {
