@@ -1,7 +1,7 @@
 {
   "name": "@zotero-plugin/core",
   "type": "module",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "description": "Build and dev-server commands for zotero-plugin-scaffold.",
   "author": "northword",
   "license": "AGPL-3.0-or-later",

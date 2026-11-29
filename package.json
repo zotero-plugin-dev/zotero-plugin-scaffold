@@ -1,7 +1,7 @@
 {
   "name": "zotero-plugin-scaffold-monorepo",
   "type": "module",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "private": true,
   "packageManager": "pnpm@12.23.0",
   "description": "Monorepo for zotero-plugin-scaffold.",
