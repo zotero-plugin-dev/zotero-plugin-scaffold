@@ -2,9 +2,6 @@
 blockExoticSubdeps: false
 
 minimumReleaseAgeExcludePrune: true
-# @swc-next 0.10 is newer than the minimum release age; drop once it is old enough.
-minimumReleaseAgeExclude:
-  - "@swc-next/*"
 
 trustPolicy: no-downgrade
 shellEmulator: true
