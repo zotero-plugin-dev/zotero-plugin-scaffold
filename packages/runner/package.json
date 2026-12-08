@@ -40,7 +40,8 @@
     "node": ">=22.8.0"
   },
   "dependencies": {
-    "@swc/core": "catalog:",
+    "@swc-next/generator": "catalog:",
+    "@swc-next/parser": "catalog:",
     "@zotero-plugin/utils": "workspace:*",
     "es-toolkit": "catalog:",
     "fs-extra": "catalog:",

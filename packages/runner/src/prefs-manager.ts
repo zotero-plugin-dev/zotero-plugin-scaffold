@@ -1,8 +1,25 @@
-import type { Program } from "@swc/core";
+import type { Argument, Literal, Program, Statement } from "@swc-next/parser";
 import { readFile } from "node:fs/promises";
-import { parseSync, printSync } from "@swc/core";
+import { generateSync } from "@swc-next/generator";
+import { parseSync } from "@swc-next/parser";
 import { logger } from "@zotero-plugin/utils";
 import { outputFile } from "fs-extra/esm";
+
+/** Parser options for prefs.js, which is a plain (non-module) script. */
+const PARSE_OPTIONS = {
+  sourceType: "script",
+  lang: "js",
+  // Treat `pref("a", (1))` as a plain literal rather than a ParenthesizedExpression.
+  preserveParens: false,
+} as const;
+
+/**
+ * Span shared by every node of the AST synthesised by `render()`.
+ *
+ * Positions are meaningless for a synthesised AST: the generator reads only the
+ * node types and values.
+ */
+const SPAN = { start: 0, end: 0 } as const;
 
 /**
  * type of pref value only supports string (Char, String), number (Int), and boolean (Boolean)
@@ -25,60 +42,73 @@ export class PrefsManager {
    */
   parse(content: string): Prefs {
     const _map: Prefs = {};
-    const ast = parseSync(content, { syntax: "ecmascript" });
-    for (const node of ast.body) {
+    let program: Program;
+    try {
+      program = parseSync(content, PARSE_OPTIONS).program;
+    }
+    catch (error) {
+      throw new Error(`Invalid prefs.js file - ${parseErrorMessage(error)}`, { cause: error });
+    }
+
+    for (const node of program.body) {
       if (
         node.type !== "ExpressionStatement"
         || node.expression.type !== "CallExpression"
         || node.expression.callee.type !== "Identifier"
-        || node.expression.callee.value !== this.namespace
+        || node.expression.callee.name !== this.namespace
         || node.expression.arguments.length !== 2
       ) {
         throw new Error("Invalid prefs.js file.");
       }
 
-      const [arg1, arg2] = node.expression.arguments;
+      const [keyNode, valueNode] = node.expression.arguments;
 
-      if (arg1.expression.type !== "StringLiteral") {
+      if (keyNode.type !== "Literal" || typeof keyNode.value !== "string") {
         throw new Error("Invalid prefs.js file - unsupported key type.");
       }
-      const key = arg1.expression.value.trim();
-
-      let value: PrefValue;
-      switch (arg2.expression.type) {
-        // https://babeljs.io/docs/babel-parser#output
-        case "StringLiteral":
-        case "NumericLiteral":
-        case "BooleanLiteral":
-          value = arg2.expression.value;
-          break;
-
-        // https://github.com/estree/estree/blob/master/es5.md#unaryexpression
-        // https://github.com/northword/zotero-plugin-scaffold/issues/98
-        case "UnaryExpression":
-          if (arg2.expression.argument.type !== "NumericLiteral")
-            throw new Error("Invalid prefs.js file - unsupported value type.");
-
-          if (arg2.expression.operator === "-")
-            value = -arg2.expression.argument.value;
-          else if (arg2.expression.operator === "+")
-            value = arg2.expression.argument.value;
-          else
-            throw new Error("Invalid prefs.js file - unsupported value type.");
-          break;
-
-        case "TemplateLiteral":
-          value = arg2.expression.quasis[0]?.cooked ?? "";
-          break;
-
-        default:
-          throw new Error("Invalid prefs.js file - unsupported value type.");
-      }
-
-      _map[key] = value;
+      _map[keyNode.value.trim()] = this.parseValue(valueNode);
     }
 
     return _map;
+  }
+
+  /**
+   * Read a pref value from an AST node.
+   *
+   * Only string, number, and boolean are valid preference types.
+   */
+  private parseValue(node: Argument): PrefValue {
+    switch (node.type) {
+      // https://github.com/estree/estree/blob/master/es5.md#literal
+      case "Literal":
+        if (
+          typeof node.value === "string"
+          || typeof node.value === "number"
+          || typeof node.value === "boolean"
+        ) {
+          return node.value;
+        }
+        break;
+
+      // https://github.com/estree/estree/blob/master/es5.md#unaryexpression
+      // https://github.com/northword/zotero-plugin-scaffold/issues/98
+      case "UnaryExpression":
+        if (node.argument.type !== "Literal" || typeof node.argument.value !== "number")
+          break;
+
+        if (node.operator === "-")
+          return -node.argument.value;
+        if (node.operator === "+")
+          return node.argument.value;
+        break;
+
+      case "TemplateLiteral":
+        if (node.expressions.length === 0)
+          return node.quasis[0]?.value.cooked ?? "";
+        break;
+    }
+
+    throw new Error("Invalid prefs.js file - unsupported value type.");
   }
 
   /**
@@ -128,79 +158,35 @@ export class PrefsManager {
   }
 
   /**
-   * Render Method 2 - Using swc
+   * Render Method 2 - Using swc-next
    */
   render(): string {
-    const span = { start: 0, end: 0, ctxt: 0 };
-
-    function getExpression(value: unknown) {
-      switch (typeof value) {
-        case "string":
-          return {
-            type: "StringLiteral",
-            span,
-            value,
-          };
-        case "boolean":
-          return {
-            type: "BooleanLiteral",
-            span,
-            value,
-          };
-        case "number":
-          if (value < 0) {
-            return {
-              type: "UnaryExpression",
-              span,
-              operator: "-",
-              argument: {
-                type: "NumericLiteral",
-                span,
-                value: Math.abs(value),
-              },
-            };
-          }
-          return {
-            type: "NumericLiteral",
-            span,
-            value,
-          };
-        default:
-          throw new Error(`Unsupported value type: ${typeof value}`);
-      }
-    }
-
     const ast: Program = {
-      type: "Module",
-      span,
-      // @ts-expect-error no raw property
-      body: Object.entries(this.prefs).map(([key, value]) => ({
+      type: "Program",
+      ...SPAN,
+      sourceType: "script",
+      hashbang: null,
+      body: Object.entries(this.prefs).map(([key, value]): Statement => ({
         type: "ExpressionStatement",
-        span,
+        ...SPAN,
         expression: {
           type: "CallExpression",
-          span,
-          ctxt: 0,
+          ...SPAN,
+          optional: false,
           callee: {
             type: "Identifier",
-            span,
-            ctxt: 0,
-            value: this.namespace,
-            optional: false,
+            ...SPAN,
+            name: this.namespace,
           },
           arguments: [
-            {
-              expression: getExpression(key),
-            },
-            {
-              expression: getExpression(value),
-            },
+            makeLiteral(key),
+            makeLiteral(value),
           ],
         },
       })),
     };
-    const { code } = printSync(ast);
-    return code;
+
+    return generateSync(ast).code;
   }
 
   /**
@@ -295,131 +281,127 @@ export class PrefsManager {
 // }
 
 /**
- * AST example
+ * Get the diagnostic message from an error thrown by `@swc-next/parser`.
+ *
+ * The parser throws a plain diagnostic object (severity, message, span, …)
+ * instead of an `Error` instance.
+ */
+function parseErrorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string")
+    return error.message;
+  return String(error);
+}
+
+/**
+ * Build a literal node for the generator, used for both pref keys and values.
+ *
+ * `raw` is intentionally missing: when it is present the generator emits it as
+ * is, so a stale or hand-written `raw` would skip escaping of the `value`.
+ * The generator re-creates it from `value` when it is `undefined`.
+ *
+ * Numbers are printed from `value` too, so negative numbers, `-0`, and
+ * exponents are emitted as they are (`-1`, `-0`, `5e-324`).
+ *
+ * `NaN` and the infinities have no literal representation in prefs.js: the
+ * generator would print `0 / 0` or `1 / 0` for them, which is not a pref value.
+ */
+function makeLiteral(value: PrefValue): Literal {
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw new TypeError(`Unsupported prefs.js value type: ${value}`);
+
+  return {
+    type: "Literal",
+    ...SPAN,
+    value,
+  } as Literal;
+}
+
+/**
+ * AST example, parsed from below content by `@swc-next/parser`.
  *
  * @example
  * pref("key2", "value")
  * pref("key1", -1)
  */
 const _ast_example = {
-  type: "Module",
-  span: {
-    start: 0,
-    end: 39,
-  },
+  type: "Program",
+  start: 0,
+  end: 39,
+  sourceType: "script",
+  hashbang: null,
   body: [
     {
       type: "ExpressionStatement",
-      span: {
-        start: 0,
-        end: 21,
-      },
+      start: 0,
+      end: 21,
       expression: {
         type: "CallExpression",
-        span: {
-          start: 0,
-          end: 21,
-        },
-        ctxt: 0,
+        start: 0,
+        end: 21,
         callee: {
           type: "Identifier",
-          span: {
-            start: 0,
-            end: 4,
-          },
-          ctxt: 1,
-          value: "pref",
-          optional: false,
+          start: 0,
+          end: 4,
+          name: "pref",
         },
         arguments: [
           {
-            spread: null,
-            expression: {
-              type: "StringLiteral",
-              span: {
-                start: 5,
-                end: 11,
-              },
-              value: "key2",
-              raw: "\"key2\"",
-            },
+            type: "Literal",
+            start: 5,
+            end: 11,
+            value: "key2",
+            raw: "\"key2\"",
           },
           {
-            spread: null,
-            expression: {
-              type: "StringLiteral",
-              span: {
-                start: 13,
-                end: 20,
-              },
-              value: "value",
-              raw: "\"value\"",
-            },
+            type: "Literal",
+            start: 13,
+            end: 20,
+            value: "value",
+            raw: "\"value\"",
           },
         ],
-        typeArguments: null,
+        optional: false,
       },
     },
     {
       type: "ExpressionStatement",
-      span: {
-        start: 23,
-        end: 39,
-      },
+      start: 22,
+      end: 38,
       expression: {
         type: "CallExpression",
-        span: {
-          start: 23,
-          end: 39,
-        },
-        ctxt: 0,
+        start: 22,
+        end: 38,
         callee: {
           type: "Identifier",
-          span: {
-            start: 23,
-            end: 27,
-          },
-          ctxt: 1,
-          value: "pref",
-          optional: false,
+          start: 22,
+          end: 26,
+          name: "pref",
         },
         arguments: [
           {
-            spread: null,
-            expression: {
-              type: "StringLiteral",
-              span: {
-                start: 28,
-                end: 34,
-              },
-              value: "key1",
-              raw: "\"key1\"",
-            },
+            type: "Literal",
+            start: 27,
+            end: 33,
+            value: "key1",
+            raw: "\"key1\"",
           },
           {
-            spread: null,
-            expression: {
-              type: "UnaryExpression",
-              span: {
-                start: 36,
-                end: 38,
-              },
-              operator: "-",
-              argument: {
-                type: "NumericLiteral",
-                span: {
-                  start: 37,
-                  end: 38,
-                },
-                value: 1,
-                raw: "1",
-              },
+            type: "UnaryExpression",
+            start: 35,
+            end: 37,
+            operator: "-",
+            prefix: true,
+            argument: {
+              type: "Literal",
+              start: 36,
+              end: 37,
+              value: 1,
+              raw: "1",
             },
           },
         ],
-        typeArguments: null,
+        optional: false,
       },
     },
   ],
-  interpreter: null,
 };
