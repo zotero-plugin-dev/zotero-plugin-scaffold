@@ -1,8 +1,6 @@
 # playground -> zotero-types -> epubjs (resolved via git-repository)
 blockExoticSubdeps: false
-
 minimumReleaseAgeExcludePrune: true
-
 trustPolicy: no-downgrade
 shellEmulator: true
 
