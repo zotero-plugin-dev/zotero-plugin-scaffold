@@ -20,6 +20,7 @@ export const buildDefaults: BuildConfig = {
       dts: "typings/prefs.d.ts",
     },
     esbuildOptions: [],
+    bundle: [],
     makeManifest: {
       enable: true,
     },

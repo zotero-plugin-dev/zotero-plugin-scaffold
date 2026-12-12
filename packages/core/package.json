@@ -48,6 +48,7 @@
     "es-toolkit": "catalog:",
     "esbuild": "catalog:",
     "fs-extra": "catalog:",
+    "rolldown": "catalog:",
     "tinyglobby": "catalog:"
   },
   "devDependencies": {

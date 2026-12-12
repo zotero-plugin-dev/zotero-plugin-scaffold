@@ -12,6 +12,7 @@ import buildLocale from "./fluent.js";
 import buildManifest from "./manifest.js";
 import buildPrefs from "./prefs.js";
 import replaceDefine from "./replace.js";
+import rolldownBuild from "./rolldown.js";
 import buildUpdateJson from "./update-json.js";
 import pack from "./zip.js";
 
@@ -23,8 +24,8 @@ export interface BuildRunOptions {
 export interface Builder extends Command {
   run: (opts?: BuildRunOptions) => Promise<void>;
   /**
-   * Rebuild after a change: script files only re-run esbuild, anything else
-   * re-runs the full pipeline.
+   * Rebuild after a change: script files only re-run the bundlers, anything
+   * else re-runs the full pipeline.
    */
   rebuild: (changedFile?: string) => Promise<void>;
   dispose: () => Promise<void>;
@@ -32,7 +33,10 @@ export interface Builder extends Command {
 
 export async function createBuilder(ctx: BuilderContext): Promise<Builder> {
   const { logger } = ctx;
-  const esbuildManager: EsbuildManager = await createEsbuildManager(ctx);
+  const esbuildManager: EsbuildManager | undefined
+    = ctx.config.build.esbuildOptions.length === 0
+      ? undefined
+      : await createEsbuildManager(ctx);
 
   let disposed = false;
   let queue: Promise<unknown> = Promise.resolve();
@@ -49,7 +53,8 @@ export async function createBuilder(ctx: BuilderContext): Promise<Builder> {
   }
 
   async function bundle(): Promise<void> {
-    await esbuildManager.rebuild();
+    await esbuildManager?.rebuild();
+    await rolldownBuild(ctx.config.dist, ctx.config.build.bundle);
     await ctx.hooks.callHook("build:bundle", ctx);
   }
 
@@ -133,7 +138,7 @@ export async function createBuilder(ctx: BuilderContext): Promise<Builder> {
 
       disposed = true;
       await queue;
-      await esbuildManager.dispose();
+      await esbuildManager?.dispose();
     },
   };
 }

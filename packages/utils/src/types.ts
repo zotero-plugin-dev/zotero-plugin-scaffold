@@ -21,3 +21,6 @@ type DeepOptionalKeys<T> = {
 export type DeepPickOptional<T> = {
   [K in keyof T as K extends DeepOptionalKeys<T> ? K : never]?: T[K] extends object ? DeepPickOptional<T[K]> : T[K];
 };
+
+export type Awaitable<T> = T | Promise<T>;
+export type Arrayable<T> = T | T[];
