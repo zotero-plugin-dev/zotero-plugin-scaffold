@@ -29,17 +29,9 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./api": {
-      "types": "./dist/api/index.d.ts",
-      "import": "./dist/api/index.js"
-    },
-    "./shim": {
-      "types": "./dist/shim/index.d.ts",
-      "import": "./dist/shim/index.js"
-    },
-    "./runtime-setup": {
-      "types": "./dist/test-runtime-setup.d.ts",
-      "import": "./dist/test-runtime-setup.js"
+    "./vitest": {
+      "types": "./dist/pool/index.d.ts",
+      "import": "./dist/pool/index.js"
     }
   },
   "main": "./dist/index.js",
@@ -51,20 +43,22 @@
   "engines": {
     "node": ">=22.8.0"
   },
+  "scripts": {
+    "build:tsc": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "vitest": "^5.1.0"
+  },
   "dependencies": {
-    "@sinonjs/fake-timers": "catalog:",
-    "@types/chai": "catalog:",
-    "@types/mocha": "catalog:",
-    "@vitest/expect": "catalog:",
-    "@vitest/spy": "catalog:",
     "@zotero-plugin/config": "workspace:*",
     "@zotero-plugin/core": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
     "@zotero-plugin/zotero-runner": "workspace:*",
-    "chai": "catalog:",
-    "esbuild": "catalog:",
+    "birpc": "catalog:",
+    "es-toolkit": "catalog:",
+    "flatted": "catalog:",
     "fs-extra": "catalog:",
-    "mocha": "catalog:",
+    "rolldown": "catalog:",
     "std-env": "catalog:",
     "tinyglobby": "catalog:",
     "xvfb-ts": "catalog:"
@@ -72,7 +66,8 @@
   "devDependencies": {
     "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev",
-    "unplugin-raw": "catalog:dev"
+    "unplugin-raw": "catalog:dev",
+    "vitest": "catalog:dev"
   },
   "directories": {
     "lib": "dist"

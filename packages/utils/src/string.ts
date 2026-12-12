@@ -22,10 +22,10 @@ export function dateFormat(fmt: string, date: Date): string {
   return fmt;
 }
 
-export function toArray<T>(value: T | T[]): T[] {
+export function toArray<T>(value: T | readonly T[]): T[] {
   return Array.isArray(value)
-    ? value
-    : [value];
+    ? [...value] as T[]
+    : [value as T];
 }
 
 /**

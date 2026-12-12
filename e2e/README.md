@@ -45,7 +45,7 @@ Zotero is a singleton _per profile_, not per machine, and everything a case need
 
 ### Stop at the hook when the artifact is the point
 
-`zotest` writes everything its configuration determines during `test:bundleTests`, and only then starts Zotero. A case about _what the configuration produces_ replaces that hook with `() => process.exit(0)` in its copy of the config: same artifacts, no launch, no 10 s wait budget. That took the slowest case from 22 s to under 4 s, and it generalizes: to assert on a generated file, do not pay for its consumer. Proving nothing launched is the profile directory still being empty — `zotest` creates it, booting fills it.
+`zotest` writes the generated `vitest.config.ts` before it spawns vitest, and the tester add-on is bundled inside the pool before Zotero is launched. A case about _what the configuration produces_ replaces the `test:run` hook with `() => process.exit(0)` in its copy of the config: same generated config, no launch, no 10 s wait budget. That took the slowest case from 22 s to under 4 s, and it generalizes: to assert on a generated file, do not pay for its consumer. Proving nothing launched is the profile directory still being empty — `zotest` creates it, booting fills it.
 
 ### Process checks cost as much as launching
 
@@ -55,7 +55,7 @@ The profile lock is no substitute: a crashed Zotero leaves it behind, so it cann
 
 ### Do not assert on wall-clock time
 
-`test.startupDelay` only shows up as one line in the generated runner, so the case reads that line instead of timing the run. Wait for the event or read the artifact; in `test/`, `Date.now()` appears once, in a temp-directory name.
+The pool's `waitForPlugin` shows up as one line in the generated `vitest.config.ts`, so the case reads that line instead of timing the run. Wait for the event or read the artifact; in `test/`, `Date.now()` appears once, in a temp-directory name.
 
 ## Layout
 

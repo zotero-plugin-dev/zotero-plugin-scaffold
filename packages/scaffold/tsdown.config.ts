@@ -4,7 +4,8 @@ export default defineConfig({
   entry: [
     "./src/index.ts",
     "./src/vendor",
-    "./src/test.ts",
     "./src/cli.ts",
+    "./src/test.ts",
+    "./src/vitest.ts",
   ],
 });

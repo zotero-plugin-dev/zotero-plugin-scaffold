@@ -13,12 +13,11 @@ export const testDefaults: TestConfig = {
     exclude: ["**/node_modules/**", "**/.git/**"],
     filter: [],
     prefs: {},
-    mocha: {
+    vitest: {
       timeout: 10000,
     },
     abortOnFail: false,
     headless: false,
-    startupDelay: 1000,
     waitForPlugin: "() => true",
     watch: true,
     devtools: false,

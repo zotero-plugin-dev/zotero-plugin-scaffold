@@ -40,6 +40,10 @@
     "./test": {
       "types": "./dist/test.d.ts",
       "import": "./dist/test.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "import": "./dist/vitest.js"
     }
   },
   "main": "./dist/index.js",
@@ -62,6 +66,9 @@
   "directories": {
     "lib": "dist"
   },
+  "peerDependencies": {
+    "vitest": "^5.1.0"
+  },
   "dependencies": {
     "@zotero-plugin/config": "workspace:*",
     "@zotero-plugin/core": "workspace:*",
@@ -77,6 +84,7 @@
   "devDependencies": {
     "@commander-js/extra-typings": "catalog:dev",
     "@types/fs-extra": "catalog:dev",
-    "@types/node": "catalog:dev"
+    "@types/node": "catalog:dev",
+    "vitest": "catalog:dev"
   }
 }

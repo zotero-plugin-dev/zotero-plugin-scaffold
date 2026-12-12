@@ -1,6 +1,6 @@
 # Testing
 
-This module facilitates testing Zotero plugins in a live Zotero environment using [Mocha](https://mochajs.org/) and Vitest's [`expect`](https://vitest.dev/api/expect) (Jest-style assertions on top of [Chai](https://www.chaijs.com/)).
+This module facilitates testing Zotero plugins in a live Zotero environment using the [Vitest](https://vitest.dev/) runtime. Test files run inside a real Zotero instance through a vitest **custom pool** (`zoteroPool`): the vitest server drives the run natively — reporters, filtering, watch and exit codes are all vitest's own — while the test page is built at bundle time with rolldown and loaded into a chrome:// window where the privileged `Zotero.*` APIs are available.
 
 ## Why Use This Approach?
 
@@ -10,33 +10,91 @@ With `zotero-plugin-scaffold`, tests are executed in a live Zotero instance via 
 
 ## Quick Start
 
-### Add Test Script
+There are two ways to run tests in a live Zotero instance:
 
-Ensure `zotero-plugin-scaffold` is installed first. Then add a `test` script to your `package.json`:
+1. **`zoteroPool()` in your own `vitest.config.ts`** (recommended) — run with `vitest`,
+   mix Zotero tests with plain Node tests in one command (see below).
+2. **`zotero-plugin test` CLI** — the scaffold-managed entry, which wraps the same
+   pool internally (see [Running Tests via CLI](#running-tests-via-cli)).
 
-```json
-{
-  "scripts": {
-    "test": "zotero-plugin test"
-  }
-}
+### Install Vitest
+
+Install `vitest` (v5) as a development dependency:
+
+```bash
+npm install -D vitest@^5
 ```
+
+Scaffold bundles the Vitest runtime (resolved from your `vitest` installation) with rolldown, so no CDN downloads are involved.
+
+### zoteroPool (vitest.config.ts)
+
+Add a project (or a `poolMatchGlobs` rule) that uses the Zotero pool:
+
+```ts twoslash
+import { defineConfig } from "vitest/config";
+import { zoteroPool } from "zotero-plugin-scaffold/vitest";
+
+export default defineConfig({
+  test: {
+    projects: [
+      // plain Node tests (fast, no Zotero needed)
+      {
+        test: {
+          name: "unit",
+          include: ["test/unit/**"],
+          pool: "forks",
+          // Vitest groups projects by `sequence.groupOrder` and requires the
+          // same `maxWorkers` inside a group. The zotero pool forces
+          // `fileParallelism: false` (maxWorkers: 1), so give parallel
+          // projects a distinct groupOrder — otherwise `vitest run` (all
+          // projects) fails with a "different 'maxWorkers'" error.
+          sequence: { groupOrder: 1 },
+        },
+      },
+      // tests that run inside a real Zotero instance
+      {
+        test: {
+          name: "zotero",
+          include: ["test/zotero/**"],
+          isolate: false,
+          fileParallelism: false,
+          pool: zoteroPool(),
+        },
+      },
+    ],
+  },
+});
+```
+
+```bash
+vitest            # runs both projects; unit tests are fast, Zotero tests boot Zotero
+vitest zotero     # only the Zotero project
+```
+
+`zoteroPool` options (all optional):
+
+| Option                   | Default                         | Description                                                  |
+| ------------------------ | ------------------------------- | ------------------------------------------------------------ |
+| `zoteroBin`              | `ZOTERO_PLUGIN_ZOTERO_BIN_PATH` | Path to the Zotero executable                                |
+| `profileDir`             | `.scaffold/tester-profile`      | Zotero profile directory                                     |
+| `dataDir`                | `.scaffold/tester-data`         | Zotero data directory                                        |
+| `pluginDir` / `pluginId` | —                               | Load the user's plugin as a proxy addon alongside the tester |
+| `args`                   | —                               | Extra Zotero command-line arguments                          |
+| `extraPrefs`             | —                               | Extra `prefs.js` entries                                     |
+
+::: warning Required project settings The Zotero project must set `isolate: false` and `fileParallelism: false` (vitest's defaults are the opposite). Files run serially in one Zotero instance — the pool reuses the same worker (`canReuse`) instead of booting Zotero per file. The pool validates these and throws a descriptive error.
+
+When several Zotero projects run together (`vitest --project=a --project=b`), vitest's pool scheduler still boots one Zotero at a time: `fileParallelism: false` pins the group's `maxWorkers` to 1. Each project gets its own profile/data dir (derived from the project name) and tester plugin output, so parallel runs never collide. :::
 
 ### Writing Test Cases
 
-Write test cases in `test/*.{spec,test}.{js,ts}` and import the test API from `zotero-plugin-scaffold/test`:
+Write test cases using Vitest syntax in `test/*.{spec,test}.{js,ts}`. Both Vitest-style (`expect(x).toBe(y)`) and Chai-style (`expect(x).to.equal(y)`, `assert.isNotEmpty(...)`) assertions are supported:
 
-```ts
-import { assert, before, describe, expect, it } from "zotero-plugin-scaffold/test";
-
+```js
 describe("Example Test", () => {
-  before(() => {
-    // runs once before the suite
-  });
-
   it("should pass", () => {
-    expect(1 + 1).toBe(2);
-    expect({ a: 1 }).toEqual({ a: 1 });
+    expect(1 + 1).to.equal(2);
   });
 });
 
@@ -47,122 +105,39 @@ describe("Startup", () => {
 });
 ```
 
-The entry point exposes Mocha's `bdd` interface (`describe`, `context`, `xdescribe`, `xcontext`, `it`, `specify`, `xit`, `xspecify`, `before`, `after`, `beforeEach`, `afterEach`) together with Vitest's `expect`, Chai's `assert`, the `chai` namespace (also the default export) for `chai.use(plugin)`, and the `zo` namespace for spies and fake timers.
+### Running Tests via CLI
 
-`expect` is the same one Vitest uses: Chai plus [`@vitest/expect`](https://www.npmjs.com/package/@vitest/expect)'s plugins, so the Jest matchers (`toBe`, `toEqual`, `toThrow`, `toContain`, …), the asymmetric matchers (`expect.any`, `expect.objectContaining`, …), `expect.extend`, `expect.addEqualityTesters`, `expect.assertions(n)` and `expect.hasAssertions()` all work. Chai's own assertions keep working on it as well (`expect(1).to.equal(1)`).
-
-`expect.assertions(n)` and `expect.hasAssertions()` are verified at the end of each test, like Vitest does.
-
-### Spies
-
-Spies come from [`@vitest/spy`](https://www.npmjs.com/package/@vitest/spy), the library behind Vitest's `vi.fn()` / `vi.spyOn()`, collected into a `zo` namespace — the stand-in for Vitest's `vi`. All twelve spy matchers work:
-
-```ts
-import { afterEach, describe, expect, it, zo } from "zotero-plugin-scaffold/test";
-
-describe("Spies", () => {
-  // Nothing restores spies automatically, see below.
-  afterEach(() => {
-    zo.restoreAllMocks();
-  });
-
-  it("records calls", () => {
-    const callback = zo.fn();
-    callback("a", 1);
-
-    expect(callback).toHaveBeenCalledOnce();
-    expect(callback).toHaveBeenCalledWith("a", 1);
-  });
-
-  it("wraps an existing method", () => {
-    const service = {
-      greet: (name: string) => `hi ${name}`
-    };
-    const greet = zo.spyOn(service, "greet");
-
-    service.greet("world");
-    expect(greet).toHaveBeenCalledWith("world");
-  });
-});
-```
-
-The namespace holds `fn`, `spyOn`, `isMockFunction`, `clearAllMocks`, `resetAllMocks` and `restoreAllMocks`, mirroring `vi`.
-
-`toHaveBeenCalled`, `toBeCalled`, `toHaveBeenCalledTimes`, `toBeCalledTimes`, `toHaveBeenCalledWith`, `toBeCalledWith`, `toHaveBeenCalledOnce`, `toHaveBeenCalledExactlyOnceWith`, `toHaveBeenLastCalledWith`, `toHaveBeenNthCalledWith`, `toHaveBeenCalledBefore` and `toHaveBeenCalledAfter` are all available. Passing anything that is not a spy throws instead of passing silently.
-
-::: warning Restore spies yourself
-Unlike Vitest, Scaffold does not reset spies between tests: a `zo.spyOn(obj, "method")` keeps the object patched for every later test in the run. Add `afterEach(() => zo.restoreAllMocks())` to the suites that use `spyOn()`. (A root-level `beforeEach` hook would be the other option, but Mocha discards the remaining tests when a root hook throws, so a single mistake would hide the rest of the run.)
-:::
-
-Not available:
-
-- `vi` itself, which belongs to the Vitest runner; `zo` covers what it can do here.
-- `vi.mock()` / `vi.unmock()`, which need a runner and an ESM module graph to patch; there is none inside a Zotero page. `zo.spyOn(obj, "method")` works on existing object methods only, so it usually cannot replace a binding of an imported module.
-- `vi.stubGlobal()` / `vi.stubEnv()`, which patch the page's globals and environment; assign them yourself and undo it in `afterEach`.
-- Snapshots, `expect.soft` and `expect.poll`, which all need Vitest's runner; the latter two throw a descriptive error instead of silently passing.
-
-A mock without an explicit name reports as `vi.fn()` in failure messages, which is the library's default and expected.
-
-### Fake timers
-
-Fake timers come from [`@sinonjs/fake-timers`](https://www.npmjs.com/package/@sinonjs/fake-timers), the library behind Vitest's `vi.useFakeTimers()`, and join the same `zo` namespace:
-
-```ts
-import { describe, expect, it, zo } from "zotero-plugin-scaffold/test";
-
-describe("Debounce", () => {
-  it("waits for the delay to pass", () => {
-    zo.useFakeTimers();
-
-    const save = zo.fn();
-    const debouncedSave = () => {
-      setTimeout(save, 1000);
-    };
-
-    debouncedSave();
-    expect(save).not.toHaveBeenCalled();
-
-    zo.advanceTimersByTime(1000);
-    expect(save).toHaveBeenCalledOnce();
-  });
-});
-```
-
-The namespace holds `useFakeTimers`, `useRealTimers`, `advanceTimersByTime`, `advanceTimersByTimeAsync`, `runAllTimers`, `runAllTimersAsync` and `getTimerCount`, and behaves like `vi` (see [Vitest's `vi` docs](https://vitest.dev/api/vi)): `Date` and every timer of the page are frozen until the test moves them, `advanceTimersByTimeAsync()` / `runAllTimersAsync()` also settle the promises the timer callbacks await, and the `advance*` / `run*` / `getTimerCount` members throw when timers are not faked. The rest of `vi`'s timer API (`runOnlyPendingTimers`, `setSystemTime`, …) is not exposed yet; ask for the member you need and it joins the list.
-
-`zo.useFakeTimers(config?)` takes a [`@sinonjs/fake-timers` config](https://github.com/sinonjs/fake-timers#config), so `toFake`, `now` or `loopLimit` can be set per test. Without a config it fakes every timer the page has (except `nextTick` / `queueMicrotask`), starts at the real time, ignores timers the page does not have, clears the native timers left behind on uninstall, and stops `runAllTimers()` after 10000 timers — the defaults Vitest uses.
-
-One option is not in that config: `global`, the object the clock is installed on. Pass the window the code under test schedules on when it is not the test page — Zotero's progress notification, for example, closes itself with `win.setTimeout`, and a page clock cannot drive it:
-
-```ts
-zo.useFakeTimers({
-  global: progressWindow,
-  toFake: ["setTimeout", "clearTimeout"],
-  shouldClearNativeTimers: true,
-});
-
-await zo.advanceTimersByTimeAsync(5000);
-expect(progressWindow.closed).toBe(true);
-zo.useRealTimers();
-```
-
-It is the same thing `sinon.useFakeTimers({ global: win })` does, so a suite migrating from Sinon keeps its call shape; `@sinonjs/fake-timers` itself used to spell it `target` and now exposes it as `withGlobal()`.
-
-::: warning Fake timers are uninstalled for you
-Unlike spies, a fake clock is undone automatically after every test: a leaked clock freezes the timers of the whole Zotero window, which breaks the reporter, Zotero itself and every later test. `zo.useRealTimers()` is still there for a test which wants the real time back in the middle of it.
-:::
-
-Two things to keep in mind, both properties of fake timers in any browser:
-
-- The install is window-wide, not per test: while it is active, Zotero's own `setTimeout` / `Date` work is frozen as well, not just the code under test. Keep faking inside the test that needs it.
-- Mocha's test timeout is a real timer started before the hooks run, so a hung test still fails on time; `runAllTimers()` on a timer which keeps rescheduling itself throws instead of looping forever.
-
-### Running Tests
+::: info The CLI is a thin wrapper around the same `zoteroPool` implementation: it generates a temporary `vitest.config.ts` and spawns `vitest`, forwarding the exit code. :::
 
 Run the tests using:
 
 ```bash
 npm run test
+```
+
+### Running Tests with CLI Options
+
+You can override configuration settings with CLI parameters. Use `zotero-plugin test --help` to view available options:
+
+```bash
+$ pnpm zotero-plugin test --help
+Usage: cli test [options]
+
+Run tests
+
+Options:
+  --abort-on-fail      Abort the test suite on first failure
+  --exit-on-finish     Exit the test suite after all tests have run
+  --no-watch           Exit the test suite after all tests have run
+  --reporter <name>    Vitest reporter(s), e.g. default|verbose|junit|json (comma-separated)
+  --output-file <path> Write the test report to a file, e.g. test-results/junit.xml
+  -h, --help           display help for command
+```
+
+These map to the `test.reporter` / `test.outputFile` config options — both are passed through to vitest's `reporters` / `outputFile`, so `junit`/`json` reports come for free:
+
+```bash
+zotero-plugin test --no-watch --reporter junit --output-file test-results/junit.xml
 ```
 
 ## Advanced Configuration
@@ -175,101 +150,84 @@ import { defineConfig } from "zotero-plugin-scaffold";
 export default defineConfig({
   test: {
     entries: ["test"],
-    exclude: ["**/node_modules/**", "**/.git/**"],
-    filter: [],
     prefs: {},
-    mocha: {
+    vitest: {
       timeout: 10000
     },
     watch: true,
     abortOnFail: false,
     headless: false,
-    startupDelay: 10000,
-    waitForPlugin: `() => Zotero.MyPlugin.initialized`,
     hooks: {}
   }
 });
 ```
 
-### Which Tests Run
+### Source of Tests
 
-`test.entries` names the directories that hold the test files, starting from the project root. Every `*.spec.*` and `*.test.*` file below them runs, in alphabetical order.
+The `test.entries` option allows you to configure the source directories for test files.
 
-`test.exclude` then drops some of those files, like the option of the same name in Vitest and Rstest. It takes globs, relative to the project root, and defaults to `["**/node_modules/**", "**/.git/**"]` plus the build directory (`dist`).
+Test files must have filenames ending with `.spec.js` or `.spec.ts` to be recognized and executed.
 
-```ts twoslash
-import { defineConfig } from "zotero-plugin-scaffold";
-// ---cut---
+### Waiting for the Plugin to Be Ready
+
+The pool starts tests as soon as the test window has loaded (the ready handshake), which can be before your plugin finishes initializing. Use vitest's **`setupFiles`** to wait for your own readiness flag — setup files run before any test, are bundled into the test page like test files, and the wait shows up in the `setup` part of vitest's Duration line:
+
+```ts
+// setup-plugin-ready.ts — reference it via `setupFiles` in the zotero project
+const ready = () => Zotero.MyPlugin?.initialized;
+const deadline = Date.now() + 30000;
+while (!ready()) {
+  if (Date.now() > deadline)
+    throw new Error("plugin did not initialize in time");
+  await new Promise(r => setTimeout(r, 100));
+}
+```
+
+```ts
+// vitest.config.ts
+import { defineConfig } from "vitest/config";
+import { zoteroPool } from "zotero-plugin-scaffold/vitest";
+
 export default defineConfig({
   test: {
-    entries: ["test", "integration"],
-    // Skipped after the entries selected them.
-    exclude: ["test/legacy/**", "**/*.slow.spec.ts"]
-  }
+    name: "zotero",
+    include: ["test/zotero/**"],
+    setupFiles: ["./setup-plugin-ready.ts"],
+    isolate: false,
+    fileParallelism: false,
+    pool: zoteroPool(),
+  },
 });
 ```
 
-### Run Only Some Tests
+When using the CLI (`zotero-plugin test`), the legacy `test.waitForPlugin` flag is still honored: the CLI generates a setup file that polls your expression (e.g. `() => Zotero.MyPlugin.initialized`) before any test runs.
 
-Pass filters as positional arguments of `zotero-plugin test`, like `vitest run [...filters]` and `rstest [...filters]`. A filter is a case-insensitive fragment of the path of the test file, so a file name, a directory or part of a path all work:
+## `vi` Support
 
-```bash
-# Every test file whose path contains "prefs", e.g. test/prefs.spec.ts
-zotero-plugin test prefs
+The full `vi` API is available inside Zotero tests, with two groups:
 
-# Every test file in a directory, plus test/unit2/ — a filter is a fragment
-zotero-plugin test test/unit
+**Working** (verified on real Zotero): `vi.fn` / `vi.spyOn` / `vi.mocked` / `vi.stubGlobal` / `vi.clearAllMocks` / `vi.resetAllMocks` / `vi.restoreAllMocks` / `vi.useFakeTimers` (with `advanceTimersByTime`, `setSystemTime`, ...) / `vi.setConfig` / `vi.stubEnv` / `vi.resetModules` / `vi.waitFor` / `vi.waitUntil`.
 
-# A fragment of a path
-zotero-plugin test api/zotero
+**Not available** (architectural limitation): `vi.mock` / `vi.doMock` / `vi.unmock` / `vi.doUnmock` / `vi.importActual` / `vi.importMock` and `vi.hoisted`. Vitest's module mocker needs the Vite module pipeline to intercept imports; the test page loads pre-bundled ESM with no import hook, so `vi.mock()` throws `Vitest mocker was not initialized in this environment`. Use `vi.fn` / `vi.spyOn` or manual dependency injection instead.
 
-# An absolute path, matched as a prefix
-zotero-plugin test /home/me/plugin/test/unit
+## Debugging
 
-# One exact path: the quotes have to reach the command, so wrap them once more
-# for the shell (cmd and PowerShell need their own escaping)
-zotero-plugin test '"test/prefs.spec.ts"'
-```
-
-`test.entries` and `test.exclude` still decide which files exist; the filters — `test.filter`, filled by the positional arguments — narrow that down. They are not globs, and an unquoted filter is not a path: it is the substring that Vitest and Rstest also compare against, so `zotero-plugin test test/unit` also matches `test/unit2/`. Include a trailing slash when the fragment has to be a directory: `test/unit/`. Wrap the filter in quotes when it has to be one exact path.
-
-### Delay Running
-
-Ideally, tests should start only after the plugin has fully loaded. However, since Zotero does not provide a built-in mechanism to detect when a plugin is ready, you need to define a custom flag in your plugin to indicate its readiness.
-
-By default, Scaffold delays test execution for 10,000 milliseconds after the temporary plugin is loaded (`test.startDelay`). While this duration is sufficient for most plugins, hardware performance and plugin complexity may require adjustments.
-
-To handle such cases, use the `test.waitForPlugin` configuration option. This option accepts a function body as a string. Tests will begin only after this function returns `true`.
+- Set `ZOTERO_PLUGIN_LOG_LEVEL=DEBUG` (or `logLevel: "DEBUG"` in the
+  scaffold config) to see the pool's internals — bridge port, bundle stats, Zotero launch, worker takeovers.
+- Page errors (a failing test-window load, unhandled rejections) are
+  mirrored to the terminal as `[page-error]` / `[page-unhandledrejection]` warnings, so a window that never handshakes is diagnosable without debug mode.
 
 ## Watch Mode
 
-In watch mode, Scaffold automatically:
+In watch mode (`zotero-plugin test`, or `vitest --watch`), Scaffold:
 
-- Recompiles source code, reloads plugins, and reruns tests when the source changes.
-- Reruns tests when test files are modified.
+- **Keeps the same Zotero instance alive between reruns**: after each run the
+  worker soft-stops (Zotero and its test window stay running) and the next run takes the instance over, so a file change re-runs in ~15ms instead of a ~30s cold boot.
+- **Rebuilds only the affected test files** when they change: the pool
+  rebundles just the files vitest is about to re-run (with a fresh artifact stamp) and hands the page the new manifest, so the updated code is what actually runs.
+- Recompiles source code and reloads plugins when the source changes.
 
 Watch mode is disabled automatically when tests run in CI or inside an AI coding agent (e.g. Claude Code, Codex, pi), so that the test command exits once all tests have run. Explicitly set `test.watch` to `false` (or pass `--no-watch`) to get the same behavior locally.
-
-## Running Tests with CLI Options
-
-You can override configuration settings with CLI parameters. Use `zotero-plugin test --help` to view available options:
-
-```bash
-$ zotero-plugin test --help
-Usage: cli test [options] [filters...]
-
-Run tests
-
-Arguments:
-  filters           Only run the test files whose path contains any of the
-                    filters
-
-Options:
-  --abort-on-fail   Abort the test suite on first failure
-  --exit-on-finish  Exit the test suite after all tests have run
-  --no-watch        Same with `exit-on-finish`
-  -h, --help        display help for command
-```
 
 ## Running Tests on CI
 
@@ -277,9 +235,7 @@ To run tests automatically on CI services like GitHub Actions, Scaffold provides
 
 By default, Scaffold enables headless mode on CI services. To enable it locally, pass `headless` as a CLI parameter or set `test.headless: true` in the configuration.
 
-::: warning
-Scaffold's built-in headless mode supports only Ubuntu 22.04 and 24.04. For other Linux distributions, manually configure a headless environment, set `test.headless` to `false`, and use tools like `xvfb-run npm run test`.
-:::
+::: warning Scaffold's built-in headless mode supports only Ubuntu 22.04 and 24.04. For other Linux distributions, manually configure a headless environment, set `test.headless` to `false`, and use tools like `xvfb-run npm run test`. :::
 
 For GitHub Actions, use the following workflow template:
 

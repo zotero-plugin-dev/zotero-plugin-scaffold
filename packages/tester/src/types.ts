@@ -59,16 +59,36 @@ export interface TestConfig {
      */
     prefs: Record<string, string | boolean | number>;
 
-    mocha: {
+    vitest: {
       /**
-       * The timeout of the test.
+       * The timeout of a single test, in milliseconds. Passed through to
+       * vitest's `testTimeout` and `hookTimeout`.
        *
-       * 测试的超时时间。
+       * 单个测试的超时时间（毫秒），原样传递给 vitest 的 `testTimeout`
+       * 与 `hookTimeout`。
        *
        * @default 10000
        */
       timeout: number;
     };
+
+    /**
+     * Vitest reporters to use for the test run.
+     * Passed through to vitest's `reporters` option, e.g. "default", "verbose",
+     * "junit" or "json".
+     *
+     * 测试报告器，原样传递给 vitest 的 `reporters` 选项
+     * （如 "default"、"verbose"、"junit"、"json"）。
+     */
+    reporter?: string | string[];
+
+    /**
+     * Write the test report to a file. Passed through to vitest's `outputFile`
+     * option (e.g. `test-results/junit.xml`, `test-results/report.json`).
+     *
+     * 测试报告输出文件路径，原样传递给 vitest 的 `outputFile` 选项。
+     */
+    outputFile?: string;
 
     /**
      * Abort the test when the first test fails.
@@ -108,15 +128,6 @@ export interface TestConfig {
      * @default false (true in ci)
      */
     headless: boolean;
-
-    /**
-     * The delay time before running the test. Make sure the plugin is fully loaded before running the test.
-     *
-     * 运行测试前的延迟时间。确保插件在运行测试前完全加载。
-     *
-     * @default 1000
-     */
-    startupDelay: number;
 
     /**
      * Function string that returns the initialization status of the plugin.
@@ -174,24 +185,6 @@ export interface TestHooks {
   "test:bundleTests": (ctx: TestContext) => void | Promise<void>;
   "test:run": (ctx: TestContext) => void | Promise<void>;
   "test:exit": (ctx: TestContext) => void;
-}
-
-/**
- * The options handed to the prebuilt test runtime (`test-runtime.js`).
- *
- * They are generated on every test run and injected into `index.xhtml` as
- * `window.__TEST_OPTIONS__`, so that the prebuilt runtime stays independent
- * of the resolved configuration.
- */
-export interface TestRuntimeOptions {
-  /** The timeout of a single test, in milliseconds. */
-  timeout: number;
-  /** The port of the local HTTP server that receives the test results. */
-  port: number;
-  /** Abort the run on the first failure. */
-  abortOnFail: boolean;
-  /** Quit Zotero when the run finished. */
-  exitOnFinish: boolean;
 }
 
 /**

@@ -98,7 +98,6 @@ export default defineConfig({
     entries: ["test"],
     startArgs: zoteroArgs,
     watch: false,
-    startupDelay: 500,
     waitForPlugin: "() => !!Zotero.ScaffoldFixture",
     prefs: {
       "extensions.scaffold-fixture.e2ePref": "from-config",
