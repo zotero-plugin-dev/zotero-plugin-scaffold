@@ -1,5 +1,6 @@
-import type { RecursivePickOptional, RecursiveRequired } from "@zotero-plugin/utils";
+import type { DeepPickOptional, DeepRequired } from "@zotero-plugin/utils";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ZoteroBinaryInfo } from "./zotero/binary-locator.js";
 import { Buffer } from "node:buffer";
 import { execSync, spawn } from "node:child_process";
 import { closeSync, openSync, writeSync } from "node:fs";
@@ -12,6 +13,7 @@ import { ensureDir, ensureDirSync, outputFile, outputJSON, pathExists, readJSON,
 import { isLinux, isMacOS, isWindows } from "std-env";
 import { ZOTERO_LOG_DIR } from "./constant.js";
 import { PrefsManager } from "./prefs-manager.js";
+import { findZoteroBinary, validate, zoteroBinaryCandidates } from "./zotero/binary-locator.js";
 import { ANSI_ESCAPE_RE, createMessageNormalizer } from "./zotero/log-normalizer.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
 import { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
@@ -38,17 +40,14 @@ interface ProfileOptions {
 }
 
 interface BinaryOptions {
-  path: string;
+  /** An absolute path taken as is. When omitted, the installed Zotero is detected. */
+  path?: string;
+  /** Detection still happens when no `path` is given. Defaults to true. */
+  autoDetect?: boolean;
   args?: string[];
   devtools?: boolean;
   debugOutputWindow?: boolean;
   debugOutputFile?: boolean;
-  /**
-   * Connect to the remote Firefox debugger server (RDP). Defaults to
-   * `!plugins.asProxy` — proxy addons are installed via profile files and
-   * need no RDP. Set explicitly to override the derivation.
-   */
-  connectRDP?: boolean;
 }
 
 interface PluginsOptions {
@@ -61,12 +60,13 @@ interface PluginInfo {
   sourceDir: string;
 }
 
-type InternalZoteroRunnerOptions = RecursiveRequired<ZoteroRunnerOptions>;
-type DefaultZoteroRunnerOptions = RecursivePickOptional<ZoteroRunnerOptions>;
+type InternalZoteroRunnerOptions = DeepRequired<ZoteroRunnerOptions>;
+type DefaultZoteroRunnerOptions = DeepPickOptional<ZoteroRunnerOptions>;
 
 const default_options = {
   binary: {
     // path: "",
+    autoDetect: true,
     args: [],
     devtools: true,
     debugOutputWindow: false,
@@ -88,20 +88,25 @@ const default_options = {
 /**
  * Manages one Zotero process: profile preparation, launch (optionally with
  * the remote debugger), proxy/temporary plugin installation, reloading and
- * shutdown. The pool keeps one runner per live instance; helpers that act
- * on a profile without a runner (cold-boot cleanup, takeover checks) live
- * as module-level functions below.
+ * shutdown. Helpers that act on a profile without a runner (cold-boot
+ * cleanup, takeover checks) live as module-level functions below.
  */
 export class ZoteroRunner {
   private options: InternalZoteroRunnerOptions;
   private remoteFirefox = new RemoteFirefox();
-  public zotero?: ChildProcessWithoutNullStreams;
+  /** The spawned Zotero process, once `run()` has started it. */
+  public process?: ChildProcessWithoutNullStreams;
+  /** Which Zotero this runner will start, and what its install says about itself. */
+  public readonly binaryInfo: ZoteroBinaryInfo;
 
   constructor(options: ZoteroRunnerOptions) {
-    this.options = toMerged(default_options, options) as InternalZoteroRunnerOptions;
+    this.binaryInfo = resolveBinary(options.binary);
 
-    if (!options.binary.path)
-      throw new Error("Binary path must be provided.");
+    const merged = toMerged(default_options, options);
+    this.options = {
+      ...merged,
+      binary: { ...merged.binary, path: this.binaryInfo.path },
+    };
 
     // if (options.profile.path === this.default_profile_path && !options.profile.keepChanges)
     //   logger.warn("Profile at '.scaffold/profile' does not support discarding changes.");
@@ -110,16 +115,6 @@ export class ZoteroRunner {
       this.options.profile.dataDir = "./.scaffold/data";
 
     logger.debug(this.options);
-  }
-
-  /**
-   * Whether to start and connect to the remote debugger server.
-   * Defaults to `!asProxy`: proxy addons are installed via profile files and
-   * need no RDP; temporary addons are installed over RDP. Explicitly set
-   * `binary.connectRDP` to override (e.g. asProxy with a debug session).
-   */
-  private get connectRDP(): boolean {
-    return this.options.binary.connectRDP ?? !this.options.plugins.asProxy;
   }
 
   get default_profile_path(): string {
@@ -224,9 +219,7 @@ export class ZoteroRunner {
 
     // support for starting the remote debugger server
     const remotePort = await findFreeTcpPort();
-    if (this.connectRDP) {
-      args.push("-start-debugger-server", String(remotePort));
-    }
+    args.push("-start-debugger-server", String(remotePort));
 
     logger.debug(`Zotero start args: ${args}`);
 
@@ -236,13 +229,10 @@ export class ZoteroRunner {
       NS_TRACE_MALLOC_DISABLE_STACKS: "1",
     };
 
-    if (!await pathExists(this.options.binary.path))
-      throw new Error("The Zotero binary not found.");
-
     // Using `spawn` so we can stream logging as they come in, rather than
     // buffer them up until the end, which can easily hit the max buffer size.
-    this.zotero = spawn(this.options.binary.path, args, { env });
-    logger.debug(`Zotero started, pid: ${this.zotero.pid}`);
+    this.process = spawn(this.options.binary.path, args, { env });
+    logger.debug(`Zotero started, pid: ${this.process.pid}`);
 
     if (this.options.binary.debugOutputFile) {
       ensureDirSync(ZOTERO_LOG_DIR);
@@ -258,12 +248,12 @@ export class ZoteroRunner {
 
       const stdoutNormalizer = createMessageNormalizer(line => writeSync(outFd, `${line}\n`));
       const stderrDecoder = new TextDecoder("utf-8");
-      this.zotero.stdout?.on("data", data => stdoutNormalizer.push(data));
-      this.zotero.stderr?.on("data", (data) => {
+      this.process.stdout?.on("data", data => stdoutNormalizer.push(data));
+      this.process.stderr?.on("data", (data) => {
         const text = stderrDecoder.decode(data, { stream: true }).replace(ANSI_ESCAPE_RE, "");
         writeSync(errFd, text);
       });
-      this.zotero.on("close", () => {
+      this.process.on("close", () => {
         stdoutNormalizer.flush();
         const stderrTail = stderrDecoder.decode();
         if (stderrTail)
@@ -275,15 +265,13 @@ export class ZoteroRunner {
     else {
       // Always consume stdout/stderr (even when logging is off) to avoid
       // blocking Zotero on a full pipe buffer.
-      this.zotero.stdout?.on("data", () => {});
-      this.zotero.stderr?.on("data", () => {});
+      this.process.stdout?.on("data", () => {});
+      this.process.stderr?.on("data", () => {});
     }
 
-    if (this.connectRDP) {
-      logger.debug("Connecting to the remote Firefox debugger...");
-      await this.remoteFirefox.connect(remotePort);
-      logger.debug(`Connected to the remote Firefox debugger on port: ${remotePort}`);
-    }
+    logger.debug("Connecting to the remote Firefox debugger...");
+    await this.remoteFirefox.connect(remotePort);
+    logger.debug(`Connected to the remote Firefox debugger on port: ${remotePort}`);
   }
 
   private async installTemporaryPlugins() {
@@ -428,26 +416,34 @@ export class ZoteroRunner {
   }
 
   /**
-   * True if a zotero process using this runner's profile is still running.
-   * Instance-level wrapper over isZoteroRunningByProfile — callers that
-   * hold a runner (e.g. the pool's watch takeover) should use this instead
-   * of re-deriving the profile path.
+   * True if a Zotero process using this runner's profile is still running.
+   * Instance-level wrapper over `isZoteroRunningByProfile`: callers that
+   * hold a runner should use this instead of re-deriving the profile path.
    */
   public isRunning(): boolean {
     return isZoteroRunningByProfile(resolve(this.options.profile.path));
   }
 
+  /**
+   * Stop the Zotero instance this runner started.
+   *
+   * Zotero restarts itself on first launch (`setupProfile` nulls
+   * `extensions.lastAppBuildId`/`lastAppVersion`, forcing an "update"
+   * restart), so the spawned PID may already have been replaced. Every
+   * instance whose command line uses this runner's profile is killed — an
+   * image-wide kill (`taskkill /im zotero.exe`) would take down sibling
+   * instances of parallel projects.
+   */
   public exit(): void {
-    const child = this.zotero;
-    const pid = child?.pid;
-    child?.kill();
-    // Zotero restarts itself on first launch (setupProfile nulls
-    // extensions.lastAppBuildId/lastAppVersion, forcing an "update" restart),
-    // so the spawned PID may already be gone. Kill every instance whose
-    // command line uses our profile — an image-wide kill (taskkill /im
-    // zotero.exe) would take down sibling instances of parallel projects.
+    this.process?.kill();
+    // Nothing left on this profile means Zotero is done, so the force kills
+    // below would only report a failure.
+    if (!this.isRunning())
+      return;
+
     killZoteroByProfile(resolve(this.options.profile.path));
     // Belt & suspenders: force-kill the original PID if it survived.
+    const pid = this.process?.pid;
     if (pid && isPidAlive(pid)) {
       try {
         if (process.env.ZOTERO_PLUGIN_KILL_COMMAND) {
@@ -470,10 +466,43 @@ export class ZoteroRunner {
   }
 }
 
+/**
+ * An explicit path is never replaced by another install: a wrong one has to be
+ * an error, or a typo would silently start a different Zotero.
+ */
+function resolveBinary(binary: ZoteroRunnerOptions["binary"]): ZoteroBinaryInfo {
+  const explicitPath = binary.path?.trim();
+  if (explicitPath) {
+    const info = validate(explicitPath);
+    if (!info)
+      throw new Error(zoteroNotFoundMessage([explicitPath]));
+    return { ...info, source: "explicit" };
+  }
+
+  if (binary.autoDetect === false)
+    throw new Error("No Zotero binary path provided, and auto-detection is disabled.");
+
+  const found = findZoteroBinary();
+  if (!found)
+    throw new Error(zoteroNotFoundMessage(zoteroBinaryCandidates()));
+
+  return found;
+}
+
+/** The only "not found" text in the project. The search list is what makes it actionable. */
+function zoteroNotFoundMessage(searched: string[]): string {
+  return [
+    "Zotero binary not found.",
+    "Looked in:",
+    ...searched.map(candidate => `  - ${candidate}`),
+    "Set ZOTERO_PLUGIN_ZOTERO_BIN_PATH to point at your Zotero executable.",
+  ].join("\n");
+}
+
 /** True while the OS still reports the given PID. */
 function isPidAlive(pid: number): boolean {
   try {
-    if (process.platform === "win32") {
+    if (isWindows) {
       const out = execSync(`tasklist /fi "PID eq ${pid}" /nh`, { encoding: "utf8" });
       return out.includes(String(pid));
     }
@@ -486,9 +515,8 @@ function isPidAlive(pid: number): boolean {
 }
 
 /**
- * True if a zotero process whose command line references the profile path is
- * still running. Used by the pool to decide whether a soft-stopped (watch
- * mode) instance can be taken over by the next worker.
+ * True if a Zotero process whose command line references the profile path is
+ * still running.
  */
 export function isZoteroRunningByProfile(profilePath: string): boolean {
   try {
@@ -510,10 +538,7 @@ export function isZoteroRunningByProfile(profilePath: string): boolean {
 }
 
 /**
- * Kills every zotero process whose command line references the profile path.
- * Exported so the pool can clear leftovers before a cold boot (e.g. a
- * soft-stopped instance whose takeover failed, or a force-killed watch
- * session's zombie).
+ * Kills every Zotero process whose command line references the profile path.
  */
 export function killZoteroByProfile(profilePath: string): void {
   try {
@@ -557,8 +582,8 @@ export function killZoteroByProfile(profilePath: string): void {
 }
 
 /**
- * Kills every running Zotero instance. Only used as a manual cleanup helper
- * (e.g. before a run starts); `ZoteroRunner.exit()` targets its own profile.
+ * Kills every running Zotero instance. Only used as a manual cleanup helper;
+ * `ZoteroRunner.exit()` targets its own profile.
  */
 export function killZotero(): void {
   function kill() {

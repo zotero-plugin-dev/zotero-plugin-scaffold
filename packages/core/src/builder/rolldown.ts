@@ -1,11 +1,11 @@
+import type { DeepReadonly } from "@zotero-plugin/utils";
 import type { RolldownOptions } from "rolldown";
-import type { BuildConfig, BundleItem } from "../types.js";
+import type { BundleItem } from "../types.js";
 import { resolve } from "node:path";
 import process from "node:process";
-import { toArray } from "@zotero-plugin/utils";
 import { rolldown } from "rolldown";
 
-export function resolveConfig(dist: string, configs: BundleItem[]): RolldownOptions[] {
+export function resolveConfig(dist: string, configs: readonly BundleItem[]): RolldownOptions[] {
   const distAbsolute = resolve(dist);
 
   // ensure output.file and output.dir are in dist folder
@@ -44,8 +44,15 @@ export function resolveConfig(dist: string, configs: BundleItem[]): RolldownOpti
   });
 }
 
-export default async function rolldownBuild(dist: string, bundleConfigs: BuildConfig["bundle"]): Promise<void> {
-  const configs = toArray(bundleConfigs);
+export default async function rolldownBuild(
+  dist: string,
+  bundleConfigs: DeepReadonly<BundleItem> | readonly DeepReadonly<BundleItem>[],
+): Promise<void> {
+  // The resolved config is deeply readonly; the bundler only reads it, so the
+  // cast is safe.
+  const configs = (Array.isArray(bundleConfigs)
+    ? [...bundleConfigs]
+    : [bundleConfigs]) as readonly BundleItem[];
 
   if (configs.length === 0)
     return;

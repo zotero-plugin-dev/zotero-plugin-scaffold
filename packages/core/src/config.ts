@@ -1,84 +1,84 @@
 import type { ConfigTransform } from "@zotero-plugin/config";
-import type { BuildConfig, DevServerConfig } from "./types.js";
-import { template } from "@zotero-plugin/utils";
-import { mapValues, toMerged } from "es-toolkit";
+import type { BuildConfig, DevServerConfig, ResolvedBuildConfig } from "./types.js";
+import { resolve } from "node:path";
+import { logger, template, toArray } from "@zotero-plugin/utils";
+import { mapValues } from "es-toolkit";
 
 export const buildDefaults: BuildConfig = {
-  assets: "addon/**/*.*",
-  define: {},
-  fluent: {
-    prefixFluentMessages: true,
-    prefixLocaleFiles: true,
-    ignore: [],
-    dts: "typings/i10n.d.ts",
-  },
-  prefs: {
-    prefix: "",
-    prefixPrefKeys: true,
-    dts: "typings/prefs.d.ts",
-  },
-  esbuildOptions: [],
-  bundle: [],
-  makeManifest: {
-    enable: true,
-    template: {
-      manifest_version: 2,
-      name: "",
-      version: "",
-      applications: {
-        zotero: {
-          id: "",
-          update_url: "",
-        },
-      },
+  build: {
+    assets: "addon/**/*.*",
+    define: {},
+    fluent: {
+      prefixFluentMessages: true,
+      prefixLocaleFiles: true,
+      ignore: [],
+      dts: "typings/i10n.d.ts",
     },
+    prefs: {
+      prefix: "",
+      prefixPrefKeys: true,
+      dts: "typings/prefs.d.ts",
+    },
+    esbuildOptions: [],
+    bundle: [],
+    makeManifest: {
+      enable: true,
+    },
+    makeUpdateJson: {
+      updates: [],
+      hash: true,
+    },
+    hooks: {},
   },
-  makeUpdateJson: {
-    updates: [],
-    hash: true,
-  },
-  hooks: {},
 };
 
 export const devServerDefaults: DevServerConfig = {
-  devtools: true,
-  startArgs: [],
-  debugOutputWindow: false,
-  debugOutputFile: true,
-  prefs: {},
-  asProxy: false,
-  prebuild: true,
-  // keepProfileChanges: true,
-  createProfileIfMissing: true,
-  hooks: {},
+  devServer: {
+    devtools: true,
+    startArgs: [],
+    debugOutputWindow: false,
+    debugOutputFile: true,
+    prefs: {},
+    asProxy: false,
+    prebuild: true,
+    // keepProfileChanges: true,
+    createProfileIfMissing: true,
+    hooks: {},
+  },
 };
 
-/**
- * Patches the build configuration: preference prefix fallback and template interpolation.
- */
-export const buildTransform: ConfigTransform = (config, templateData, pkgUser) => {
+export const buildTransform: ConfigTransform<BuildConfig, ResolvedBuildConfig> = (config, templateData, pkgUser) => {
   if (!config.build)
     return;
 
-  // Patch to maintain compatibility for zotero-plugin-template users
-  config.build.prefs.prefix ||= pkgUser.config?.prefsPrefix || `extensions.${config.namespace}`;
-  config.build.define = mapValues(config.build.define, v => template(v, templateData));
-};
+  const { build } = config;
 
-/**
- * Patches the dev-server configuration.
- *
- * The `server` key was renamed to `devServer`; the deprecated key is migrated
- * here, then defaults are applied.
- */
-export const devServerTransform: ConfigTransform = (config) => {
-  let userConfig = config.devServer;
+  // Keep `outfile` and `outdir` in `dist`, so that no build has to write to the
+  // resolved configuration.
+  const distAbsolute = resolve(config.dist);
 
-  if (config.server) {
-    // `devServer` wins when both keys are present.
-    userConfig = toMerged(config.server, userConfig ?? {});
-    delete config.server;
-  }
-
-  config.devServer = toMerged(devServerDefaults, userConfig ?? {});
+  return {
+    build: {
+      ...build,
+      assets: toArray(build.assets),
+      define: mapValues(build.define, v => template(v, templateData)),
+      prefs: {
+        ...build.prefs,
+        // Patch to maintain compatibility for zotero-plugin-template users
+        prefix: build.prefs.prefix || pkgUser.config?.prefsPrefix || `extensions.${config.namespace}`,
+      },
+      esbuildOptions: build.esbuildOptions.map((option, i) => {
+        const normalized = { ...option };
+        if (normalized.outfile && !resolve(normalized.outfile).startsWith(distAbsolute)) {
+          logger.debug(`'outfile' of esbuildOptions[${i}] is not in dist folder, it will be overwritten.`);
+          normalized.outfile = `${config.dist}/${normalized.outfile}`;
+        }
+        if (normalized.outdir && !resolve(normalized.outdir).startsWith(distAbsolute)) {
+          logger.debug(`'outdir' of esbuildOptions[${i}] is not in dist folder, it will be overwritten.`);
+          normalized.outdir = `${config.dist}/${normalized.outdir}`;
+        }
+        return normalized;
+      }),
+    },
+  };
 };

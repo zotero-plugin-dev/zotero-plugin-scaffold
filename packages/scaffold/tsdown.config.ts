@@ -5,6 +5,7 @@ export default defineConfig({
     "./src/index.ts",
     "./src/vendor",
     "./src/cli.ts",
+    "./src/test.ts",
     "./src/vitest.ts",
   ],
 });

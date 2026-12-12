@@ -58,4 +58,4 @@ export function zoteroPool(options: ZoteroPoolOptions = {}): ZoteroPool {
 }
 
 export type { ZoteroPoolOptions };
-export { TESTER_PLUGIN_ID } from "./options.js";
+export { TESTER_PLUGIN_ID } from "../constant.js";

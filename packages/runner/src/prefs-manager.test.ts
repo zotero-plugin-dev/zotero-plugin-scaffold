@@ -98,6 +98,19 @@ pref("test.boolean.true", true);
         "test.boolean.true": true,
       });
     });
+
+    it("should correctly parse escaped characters in string values", () => {
+      const result = prefsManager.parse(`pref("test.string", "C:\\\\path \\"quoted\\"\\n");`);
+      expect(result).toEqual({ "test.string": "C:\\path \"quoted\"\n" });
+    });
+
+    it("should reject a prefs.js with a syntax error", () => {
+      expect(() => prefsManager.parse(`pref("test.string", "abc"`)).toThrow(/^Invalid prefs\.js file - /);
+    });
+
+    it("should reject unsupported value types", () => {
+      expect(() => prefsManager.parse(`pref("test.object", {a: 1});`)).toThrow("Invalid prefs.js file - unsupported value type.");
+    });
   });
 
   describe("setPref", () => {
@@ -205,16 +218,58 @@ pref("test.boolean.true", true);
       });
 
       const result = [
-        `pref(\"test.string\", \"hello\");`,
-        `pref(\"test.quote\", "{\\"key\\": \\"value\\"}");`,
-        `pref(\"test.singleQuote\", \"{key: value}\");`,
-        `pref(\"test.path\", \"C:\\\\path\\\\to\\\\file\");`,
-        `pref(\"test.number\", 42);`,
-        `pref(\"test.-1\", -1);`,
-        `pref(\"test.boolean\", true);`,
+        "pref(\"test.string\", \"hello\");",
+        "pref(\"test.quote\", '{\"key\": \"value\"}');",
+        "pref(\"test.singleQuote\", \"{key: value}\");",
+        "pref(\"test.path\", \"C:\\\\path\\\\to\\\\file\");",
+        "pref(\"test.number\", 42);",
+        "pref(\"test.-1\", -1);",
+        "pref(\"test.boolean\", true);",
+        "",
       ].join("\n");
 
       expect(prefsManager.render()).toBe(result);
+    });
+
+    it("should escape special characters in string values", () => {
+      prefsManager.setPrefs({
+        "test.backslash": "C:\\path\\to",
+        "test.lineBreak": "line\nbreak",
+        "test.doubleQuote": "a\"b",
+        "test.empty": "",
+      });
+
+      const result = [
+        "pref(\"test.backslash\", \"C:\\\\path\\\\to\");",
+        "pref(\"test.lineBreak\", \"line\\nbreak\");",
+        "pref(\"test.doubleQuote\", 'a\"b');",
+        "pref(\"test.empty\", \"\");",
+        "",
+      ].join("\n");
+
+      expect(prefsManager.render()).toBe(result);
+    });
+
+    it("should round-trip rendered values", () => {
+      const prefs = {
+        "test.zero": 0,
+        "test.negativeZero": -0,
+        "test.negativeFloat": -1.5,
+        "test.big": 1e21,
+        "test.small": 5e-324,
+        "test.false": false,
+        "test.text": "C:\\path\\to \"quoted\"\n😀",
+      };
+      prefsManager.setPrefs(prefs);
+
+      expect(new PrefsManager("pref").parse(prefsManager.render())).toEqual(prefs);
+    });
+
+    it("should throw on values that have no prefs.js representation", () => {
+      for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        prefsManager.setPref("test.value", value);
+        expect(() => prefsManager.render()).toThrow(`Unsupported prefs.js value type: ${value}`);
+      }
     });
   });
 });
@@ -238,8 +293,9 @@ describe("prefs-manager (user_pref)", () => {
     });
 
     const result = [
-      `user_pref(\"test.string\", \"hello\");`,
-      `user_pref(\"test.number\", 42);`,
+      "user_pref(\"test.string\", \"hello\");",
+      "user_pref(\"test.number\", 42);",
+      "",
     ].join("\n");
 
     expect(prefsManager.render()).toBe(result);

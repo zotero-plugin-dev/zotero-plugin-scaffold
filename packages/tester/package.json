@@ -1,7 +1,7 @@
 {
   "name": "@zotero-plugin/tester",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.1",
   "description": "Test command for zotero-plugin-scaffold.",
   "author": "northword",
   "license": "AGPL-3.0-or-later",
@@ -66,8 +66,6 @@
   "devDependencies": {
     "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev",
-    "tsdown": "catalog:dev",
-    "typescript": "catalog:dev",
     "unplugin-raw": "catalog:dev",
     "vitest": "catalog:dev"
   },

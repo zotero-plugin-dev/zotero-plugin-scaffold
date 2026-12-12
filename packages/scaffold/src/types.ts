@@ -1,14 +1,22 @@
-import type { BaseContext, BaseUserConfig } from "@zotero-plugin/config";
+import type { BaseConfig, ContextOf, ResolvedBaseConfig } from "@zotero-plugin/config";
 import type {
+  BuildConfig,
   BuildHooks,
-  BuildUserConfig,
-  CoreContext,
-  DevServerUserConfig,
+  DevServerConfig,
+  ResolvedBuildConfig,
+  ResolvedDevServerConfig,
   ServeHooks,
 } from "@zotero-plugin/core";
-import type { ReleaseContext, ReleaseHooks, ReleaseUserConfig } from "@zotero-plugin/releaser";
-import type { TestContext, TestHooks, TestUserConfig } from "@zotero-plugin/tester";
+import type { ReleaseConfig, ReleaseContext, ReleaseHooks, ResolvedReleaseConfig } from "@zotero-plugin/releaser";
+import type { ResolvedTestConfig, TestConfig, TestHooks } from "@zotero-plugin/tester";
+import type { DeepPartial } from "@zotero-plugin/utils";
 import type { Hookable } from "hookable";
+
+export type AllConfig = BaseConfig
+  & BuildConfig
+  & DevServerConfig
+  & TestConfig
+  & ReleaseConfig;
 
 /**
  * The user-facing configuration of scaffold.
@@ -16,7 +24,7 @@ import type { Hookable } from "hookable";
  * It is the composition of the base configuration and all command slices, and
  * every field is deeply optional.
  */
-export interface UserConfig extends BaseUserConfig, BuildUserConfig, DevServerUserConfig, TestUserConfig, ReleaseUserConfig {}
+export type UserConfig = DeepPartial<AllConfig>;
 
 /**
  * All hook events exposed by scaffold.
@@ -24,16 +32,21 @@ export interface UserConfig extends BaseUserConfig, BuildUserConfig, DevServerUs
 export interface Hooks extends BuildHooks, ServeHooks, TestHooks, ReleaseHooks {}
 
 /**
- * The fully resolved context handed to every command.
- *
- * Every slice context extends `BaseContext`, whose `hooks` member is
- * `Hookable<any>`. Intersecting the contexts directly would keep that member's
- * type wide, so `hooks` is stripped from each part and added back explicitly:
- * downstream `callHook` / `addHook` then keep their precise signatures.
+ * The fully resolved configuration, i.e. the base configuration plus every
+ * command slice.
  */
-type ContextParts = Omit<BaseContext, "hooks">
-  & Omit<CoreContext, "hooks">
-  & Omit<TestContext, "hooks">
-  & Omit<ReleaseContext, "hooks">;
+export type ResolvedConfig = ResolvedBaseConfig
+  & ResolvedBuildConfig
+  & ResolvedDevServerConfig
+  & ResolvedTestConfig
+  & ResolvedReleaseConfig;
 
-export type Context = ContextParts & { hooks: Hookable<Hooks> };
+/**
+ * The fully resolved context handed to every command.
+ */
+export type Context = ContextOf<
+  ResolvedConfig,
+  Pick<ReleaseContext, "tag" | "commitMessage" | "changelog">
+> & {
+  hooks: Hookable<Hooks>;
+};

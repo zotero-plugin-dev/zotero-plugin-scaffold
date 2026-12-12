@@ -1,7 +1,7 @@
 {
   "name": "@zotero-plugin/utils",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.1",
   "description": "Shared utilities for zotero-plugin-scaffold.",
   "author": "northword",
   "license": "AGPL-3.0-or-later",
@@ -39,9 +39,6 @@
   "engines": {
     "node": ">=22.8.0"
   },
-  "scripts": {
-    "build:tsc": "tsc --noEmit"
-  },
   "dependencies": {
     "chokidar": "catalog:",
     "es-toolkit": "catalog:",
@@ -50,10 +47,7 @@
   },
   "devDependencies": {
     "@types/fs-extra": "catalog:dev",
-    "@types/node": "catalog:dev",
-    "tsdown": "catalog:dev",
-    "typescript": "catalog:dev",
-    "vitest": "catalog:dev"
+    "@types/node": "catalog:dev"
   },
   "directories": {
     "lib": "dist"

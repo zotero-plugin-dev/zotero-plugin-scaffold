@@ -2,21 +2,28 @@ import type { TestContext } from "./types.js";
 import { describe, expect, it } from "vitest";
 import { generateVitestConfig } from "./cli-config.js";
 
-function makeContext(overrides: Partial<TestContext["test"]> = {}): TestContext {
+function makeContext(
+  overrides: Partial<TestContext["config"]["test"]> = {},
+): TestContext {
   return {
-    id: "my-plugin@example.com",
-    dist: "dist",
-    test: {
-      entries: "test",
-      prefs: {},
-      vitest: { timeout: 10000 },
-      abortOnFail: false,
-      headless: false,
-      startupDelay: 1000,
-      waitForPlugin: "() => true",
-      watch: true,
-      hooks: {},
-      ...overrides,
+    config: {
+      id: "my-plugin@example.com",
+      dist: "dist",
+      test: {
+        entries: "test",
+        exclude: [],
+        filter: [],
+        prefs: {},
+        vitest: { timeout: 10000 },
+        abortOnFail: false,
+        headless: false,
+        waitForPlugin: "() => true",
+        watch: true,
+        devtools: false,
+        startArgs: [],
+        hooks: {},
+        ...overrides,
+      },
     },
   } as unknown as TestContext;
 }
@@ -62,6 +69,19 @@ describe("generateVitestConfig", () => {
     }));
     expect(config).toContain("reporters: [\"default\",\"junit\"]");
     expect(config).toContain("outputFile: \"test-results/junit.xml\"");
+  });
+
+  it("extends vitest's default excludes instead of replacing them", () => {
+    const config = generateVitestConfig(makeContext({
+      exclude: ["test/legacy/**"],
+    }));
+    expect(config).toContain("import { configDefaults } from \"vitest/config\";");
+    expect(config).toContain("exclude: [...new Set([...configDefaults.exclude, ...[\"test/legacy/**\"]])]");
+  });
+
+  it("normalizes a single reporter to an array", () => {
+    const config = generateVitestConfig(makeContext({ reporter: "verbose" }));
+    expect(config).toContain("reporters: [\"verbose\"]");
   });
 
   it("omits reporters/outputFile when not configured", () => {

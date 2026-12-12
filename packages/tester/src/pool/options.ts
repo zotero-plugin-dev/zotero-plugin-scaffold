@@ -2,7 +2,7 @@
  * Options for the Zotero test pool.
  */
 import process from "node:process";
-import { TESTER_DATA_DIR, TESTER_PROFILE_DIR } from "../constant.js";
+import { TESTER_DATA_DIR, TESTER_PLUGIN_ID, TESTER_PROFILE_DIR } from "../constant.js";
 
 export interface ZoteroPoolOptions {
   /** Path to the Zotero executable. Defaults to `ZOTERO_PLUGIN_ZOTERO_BIN_PATH`. */
@@ -44,8 +44,6 @@ export interface ResolvedZoteroPoolOptions {
   extraPrefs: Record<string, string | number | boolean>;
   waitForPlugin?: string;
 }
-
-export const TESTER_PLUGIN_ID = "zotero-plugin-tester@scaffold.local";
 
 export function resolveOptions(
   options: ZoteroPoolOptions = {},
