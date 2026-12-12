@@ -1,36 +1,44 @@
 import type { BuildOptions, BuildResult } from "esbuild";
-import type { BuildConfig } from "../types.js";
-import { resolve } from "node:path";
-import { logger } from "@zotero-plugin/utils";
+import type { BuilderContext } from "../types.js";
 
-export function resolveConfig(dist: string, esbuildOptions: BuildConfig["esbuildOptions"]): BuildOptions[] {
-  const distAbsolute = resolve(dist);
-
-  // ensure outfile and outdir are in dist folder
-  return esbuildOptions.map((option, i) => {
-    if (option.outfile && !resolve(option.outfile).startsWith(distAbsolute)) {
-      logger.debug(`'outfile' of esbuildOptions[${i}] is not in dist folder, it will be overwritten.`);
-      option.outfile = `${dist}/${option.outfile}`;
-    }
-    if (option.outdir && !resolve(option.outdir).startsWith(distAbsolute)) {
-      logger.debug(`'outdir' of esbuildOptions[${i}] is not in dist folder, it will be overwritten.`);
-      option.outdir = `${dist}/${option.outdir}`;
-    }
-    return option;
-  });
+export interface EsbuildManager {
+  rebuild: () => Promise<BuildResult<BuildOptions>[]>;
+  dispose: () => Promise<void>;
 }
 
-export default async function esbuild(dist: string, esbuildOptions: BuildConfig["esbuildOptions"]): Promise<BuildResult<BuildOptions>[] | undefined> {
-  if (esbuildOptions.length === 0)
-    return;
+export async function createEsbuildManager(ctx: BuilderContext): Promise<EsbuildManager> {
+  const options = [...ctx.config.build.esbuildOptions] as BuildOptions[];
 
-  const options = resolveConfig(dist, esbuildOptions);
+  // Kept lazy: esbuild is no longer the bundler, it only serves the deprecated
+  // `build.esbuildOptions`.
+  const { context } = await import("esbuild");
 
-  const { build: buildAsync } = await import("esbuild");
+  const contexts = await Promise.all(options.map(option => context(option)));
 
-  return await Promise.all(
-    options.map(esbuildOption =>
-      buildAsync(esbuildOption),
-    ),
-  );
+  let chain: Promise<unknown> = Promise.resolve();
+  let disposed = false;
+
+  const rebuildAll = async (): Promise<BuildResult<BuildOptions>[]> =>
+    await Promise.all(contexts.map(c => c.rebuild()));
+
+  return {
+    rebuild() {
+      if (disposed)
+        throw new Error("The esbuild manager has been disposed.");
+
+      const result = chain.then(rebuildAll, rebuildAll);
+      chain = result.then(() => undefined, () => undefined);
+      return result;
+    },
+
+    async dispose() {
+      disposed = true;
+      await Promise.allSettled(
+        contexts.splice(0).map(async (c) => {
+          await c.cancel().catch(() => {});
+          await c.dispose();
+        }),
+      );
+    },
+  };
 }

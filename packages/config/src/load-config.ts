@@ -1,14 +1,16 @@
-import type { RecursivePartial } from "@zotero-plugin/utils";
-import type { BaseConfig, BaseContext, BaseUserConfig, ConfigTransform, TemplateData, UserPackageJson } from "./types.js";
-import { dateFormat, logger, parseRepoUrl, template } from "@zotero-plugin/utils";
+import type { DeepPartial } from "@zotero-plugin/utils";
+import type { BaseUserConfig, ConfigTransform, ContextOf, ResolvedBaseConfig, TemplateData, UserPackageJson } from "./types.js";
+import { dateFormat, logger, parseRepoUrl, template, toArray } from "@zotero-plugin/utils";
 import { loadConfig as c12 } from "c12";
-import { isPlainObject, kebabCase } from "es-toolkit";
+import { deepFreeze, isPlainObject, kebabCase } from "es-toolkit";
 import { readJsonSync } from "fs-extra/esm";
 import { createHooks } from "hookable";
 
 /**
  * Loads the user configuration, resolves all defaults and slice-specific
  * transformations, and assembles the command context.
+ *
+ * The returned `ctx.config` is frozen: it is an input from here on.
  *
  * @param options Configuration engine options.
  * @param options.defaults Default configuration, usually a composition of the base defaults and all slice defaults.
@@ -17,10 +19,10 @@ import { createHooks } from "hookable";
  */
 export async function loadConfig<
   TUser extends BaseUserConfig = BaseUserConfig,
-  TCtx extends BaseContext = BaseContext,
+  TCtx extends ContextOf = ContextOf,
 >(options: {
   defaults: TUser;
-  overrides?: RecursivePartial<TUser>;
+  overrides?: DeepPartial<TUser>;
   transforms?: ConfigTransform[];
 }): Promise<TCtx> {
   const result = await c12<TUser>({
@@ -32,7 +34,7 @@ export async function loadConfig<
     overrides: options.overrides as TUser | undefined,
   });
 
-  const config = result.config as unknown as BaseConfig & Record<string, any>;
+  const config = result.config as unknown as ResolvedBaseConfig & Record<string, any>;
 
   if (config.logLevel)
     logger.setLogLevel(config.logLevel);
@@ -69,8 +71,15 @@ export async function loadConfig<
 
   // Let each command package patch its own configuration
   for (const transform of options.transforms ?? []) {
-    transform(config, templateData, pkgUser);
+    const patch = transform(config, templateData, pkgUser);
+    if (patch)
+      Object.assign(config, patch);
   }
+
+  config.source = toArray<string>(config.source);
+  config.watchIgnore = [
+    ...toArray<string | RegExp>(config.watchIgnore),
+  ];
 
   // Convention: every top-level module config keeps its hook registry under
   // `hooks`, e.g. `build.hooks`, `devServer.hooks`, `test.hooks` and
@@ -83,8 +92,12 @@ export async function loadConfig<
     hooks.addHooks(value.hooks);
   }
 
+  // Freeze last: the c12 merge, the template interpolation and every transform
+  // still write to the configuration.
+  deepFreeze(config);
+
   return {
-    ...config,
+    config,
     pkgUser,
     version,
     hooks,

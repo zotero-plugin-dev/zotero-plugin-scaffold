@@ -1,28 +1,37 @@
-import type { Base, OverrideConfig } from "@zotero-plugin/config";
+import type { Command, CommandFactory } from "@zotero-plugin/config";
 import type { VersionBumpRelease } from "@zotero-plugin/releaser";
 import type { Context, UserConfig } from "./types.js";
 
 import process from "node:process";
 import { checkGitIgnore, logger } from "@zotero-plugin/utils";
-import { Command } from "commander";
+import { Command as Commander } from "commander";
 import { name, version } from "../package.json" with { type: "json" };
 import { loadConfig } from "./config.js";
-import { Builder, DevServer, Releaser, Tester } from "./index.js";
+import { createBuilder, createDevServer, createReleaser, createTester } from "./index.js";
 import { updateNotifier } from "./updater.js";
 
-async function main() {
+async function main(presetCommand?: string) {
   updateNotifier(name, version);
 
   // Env variables are initialized to dev, but can be overridden by each command
   // For example, "zotero-plugin build" overrides them to "production"
   process.env.NODE_ENV ??= "development";
 
-  const cli = new Command();
+  const cli = new Commander();
 
   cli
     .version(version)
     .usage("<command> [options]");
   // .option("--config-cwd <config>", "The cwd for search configuration file");
+
+  if (presetCommand) {
+    // A short bin implies its command by name alone (`zotest --help` is
+    // `zotero-plugin test --help`), so the usage line should not repeat the
+    // command name it was given: "zotest [options]", not "zotest test [options]".
+    cli.configureHelp({
+      commandUsage: cmd => `${cli.name()} ${cmd.usage()}`.trim(),
+    });
+  }
 
   cli
     .command("build")
@@ -31,7 +40,7 @@ async function main() {
     .option("--dist <dir>", "The relative path for the new output directory (default: build)")
     .action(async (options) => {
       process.env.NODE_ENV = options.dev ? "development" : "production";
-      await runCommand(Builder, {
+      await runCommand(createBuilder, {
         dist: options.dist,
       });
     });
@@ -49,20 +58,22 @@ async function main() {
     //   "skip building website before deploy it (default: false)",
     // )
     .action(async (_options) => {
-      await runCommand(DevServer, {});
+      await runCommand(createDevServer, {});
     });
 
   cli.command("test")
     .description("Run tests")
+    .argument("[filters...]", "Only run the test files whose path contains any of the filters")
     .option("--abort-on-fail", "Abort the test suite on first failure")
     .option("--exit-on-finish", "Exit the test suite after all tests have run")
     .option("--no-watch", "Exit the test suite after all tests have run")
-    .action(async (options) => {
+    .action(async (filters: string[], options) => {
       process.env.NODE_ENV = "test";
-      await runCommand(Tester, {
+      await runCommand(createTester, {
         test: {
           abortOnFail: options.abortOnFail,
           watch: !options.exitOnFinish && options.watch,
+          ...(filters.length > 0 && { filter: filters }),
         },
       });
     });
@@ -83,7 +94,7 @@ async function main() {
     .option("-y, --yes", "Skip confirmation")
     .action(async (version, options) => {
       process.env.NODE_ENV = "production";
-      await runCommand(Releaser, {
+      await runCommand(createReleaser, {
         release: {
           bumpp: {
             release: version as VersionBumpRelease,
@@ -99,23 +110,56 @@ async function main() {
     logger.error(`Unknown command name "${cmd}".`);
   });
 
-  cli.parse();
+  // Short bins (`zotest`, `zodev`, ...) are just `zotero-plugin <command>` with the
+  // command injected in front of the user arguments, so both forms stay in sync.
+  cli.parse(
+    presetCommand
+      ? [
+          ...process.argv.slice(0, 2),
+          presetCommand,
+          ...process.argv.slice(2),
+        ]
+      : undefined,
+  );
 }
 
-type Constructor<T> = new (ctx: Context) => T;
-
-export async function runCommand<T extends Base>(
-  CommandClass: Constructor<T>,
-  config: OverrideConfig<UserConfig>,
+export async function runCommand<TCommand extends Command>(
+  create: CommandFactory<TCommand, Context>,
+  config: UserConfig,
 ): Promise<void> {
   const ctx = await loadConfig(config);
-  const instance = new CommandClass(ctx);
-  process.on("SIGINT", instance.exit.bind(instance));
-  await instance.run();
+  const command = await create(ctx);
+  const dispose = command.dispose?.bind(command);
+
+  const onSignal = dispose
+    ? () => {
+        ctx.logger.info("Shutting down by user request.");
+        void Promise.resolve(dispose()).finally(() => process.exit());
+      }
+    : undefined;
+
+  // `SIGINT` is Ctrl-C, `SIGTERM` a supervisor or CI teardown: both must dispose.
+  const signals = ["SIGINT", "SIGTERM"] as const;
+
+  if (onSignal)
+    signals.forEach(signal => process.once(signal, onSignal));
+
+  try {
+    await command.run();
+  }
+  finally {
+    if (onSignal)
+      signals.forEach(signal => process.off(signal, onSignal));
+    await dispose?.();
+  }
 }
 
-export default async function mainWithErrorHandler(): Promise<void> {
-  main()
+/**
+ * @param presetCommand The subcommand implied by the invoked bin name,
+ * e.g. `zotest --no-watch` is `zotero-plugin test --no-watch`.
+ */
+export default async function mainWithErrorHandler(presetCommand?: string): Promise<void> {
+  main(presetCommand)
     .then(() => {
       checkGitIgnore();
     })

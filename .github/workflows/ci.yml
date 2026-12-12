@@ -23,14 +23,20 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: build-result
-          path: |
-            **/dist/
-            !**/node_modules
+          path: packages/*/dist/
 
-  test:
+  test-unit:
     needs:
       - build
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Windows only for its own sake: the Zotero detection has a Windows-only
+        # branch (registry, App Paths, `%ProgramFiles%`), and unit tests for it
+        # are skipped on ubuntu. Running the suite here is what covers it.
+        os:
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Setup JS
         uses: zotero-plugin-dev/workflows/setup-js@main
@@ -39,9 +45,32 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: build-result
+          # The artifact root is `packages/`, so restore it there to keep the
+          # `packages/*/dist` layout that the workspace packages link against.
+          path: packages
 
       - name: Test
-        run: pnpm test
+        run: pnpm test:unit
+
+  test-e2e:
+    needs:
+      - build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup JS
+        uses: zotero-plugin-dev/workflows/setup-js@main
+
+      - name: Setup Zotero
+        uses: zotero-plugin-dev/setup-zotero@main
+
+      - name: Restore Build Result
+        uses: actions/download-artifact@v8
+        with:
+          name: build-result
+          path: packages
+
+      - name: Test
+        run: pnpm test:e2e
 
   docs:
     runs-on: ubuntu-latest
@@ -63,6 +92,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: build-result
+          path: packages
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

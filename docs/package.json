@@ -1,9 +1,8 @@
 {
   "name": "docs",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.1",
   "private": true,
-  "packageManager": "pnpm@12.16.1",
   "scripts": {
     "dev": "vitepress dev src",
     "build": "vitepress build src",

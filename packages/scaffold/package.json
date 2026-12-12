@@ -1,7 +1,7 @@
 {
   "name": "zotero-plugin-scaffold",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.1",
   "description": "A scaffold for Zotero plugin development.",
   "author": "northword",
   "license": "AGPL-3.0-or-later",
@@ -36,13 +36,21 @@
     "./vendor": {
       "types": "./dist/vendor.d.ts",
       "import": "./dist/vendor.js"
+    },
+    "./test": {
+      "types": "./dist/test.d.ts",
+      "import": "./dist/test.js"
     }
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "zotero-plugin": "./bin/zotero-plugin.mjs"
+    "zotero-plugin": "./bin/zotero-plugin.mjs",
+    "zotest": "./bin/zotest.mjs",
+    "zodev": "./bin/zodev.mjs",
+    "zobuild": "./bin/zobuild.mjs",
+    "zorelease": "./bin/zorelease.mjs"
   },
   "files": [
     "bin",
@@ -50,9 +58,6 @@
   ],
   "engines": {
     "node": ">=22.8.0"
-  },
-  "scripts": {
-    "build:tsc": "tsc --noEmit"
   },
   "directories": {
     "lib": "dist"
@@ -72,8 +77,6 @@
   "devDependencies": {
     "@commander-js/extra-typings": "catalog:dev",
     "@types/fs-extra": "catalog:dev",
-    "@types/node": "catalog:dev",
-    "tsdown": "catalog:dev",
-    "typescript": "catalog:dev"
+    "@types/node": "catalog:dev"
   }
 }

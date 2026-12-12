@@ -1,7 +1,7 @@
 {
   "name": "@zotero-plugin/tester",
   "type": "module",
-  "version": "0.9.4",
+  "version": "1.0.0-beta.1",
   "description": "Test command for zotero-plugin-scaffold.",
   "author": "northword",
   "license": "AGPL-3.0-or-later",
@@ -28,6 +28,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./api": {
+      "types": "./dist/api/index.d.ts",
+      "import": "./dist/api/index.js"
+    },
+    "./shim": {
+      "types": "./dist/shim/index.d.ts",
+      "import": "./dist/shim/index.js"
+    },
+    "./runtime-setup": {
+      "types": "./dist/test-runtime-setup.d.ts",
+      "import": "./dist/test-runtime-setup.js"
     }
   },
   "main": "./dist/index.js",
@@ -39,16 +51,20 @@
   "engines": {
     "node": ">=22.8.0"
   },
-  "scripts": {
-    "build:tsc": "tsc --noEmit"
-  },
   "dependencies": {
+    "@sinonjs/fake-timers": "catalog:",
+    "@types/chai": "catalog:",
+    "@types/mocha": "catalog:",
+    "@vitest/expect": "catalog:",
+    "@vitest/spy": "catalog:",
     "@zotero-plugin/config": "workspace:*",
     "@zotero-plugin/core": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
     "@zotero-plugin/zotero-runner": "workspace:*",
+    "chai": "catalog:",
+    "esbuild": "catalog:",
     "fs-extra": "catalog:",
-    "rolldown": "catalog:",
+    "mocha": "catalog:",
     "std-env": "catalog:",
     "tinyglobby": "catalog:",
     "xvfb-ts": "catalog:"
@@ -56,10 +72,7 @@
   "devDependencies": {
     "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev",
-    "tsdown": "catalog:dev",
-    "typescript": "catalog:dev",
-    "unplugin-raw": "catalog:dev",
-    "vitest": "catalog:dev"
+    "unplugin-raw": "catalog:dev"
   },
   "directories": {
     "lib": "dist"
