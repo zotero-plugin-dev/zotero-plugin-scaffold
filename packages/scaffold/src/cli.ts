@@ -3,10 +3,11 @@ import type { VersionBumpRelease } from "@zotero-plugin/releaser";
 import type { Context, UserConfig } from "./types.js";
 
 import process from "node:process";
-import { checkGitIgnore, logger } from "@zotero-plugin/utils";
+import { logger } from "@zotero-plugin/utils";
 import { Command as Commander } from "commander";
 import { name, version } from "../package.json" with { type: "json" };
 import { loadConfig } from "./config.js";
+import { checkGitIgnore } from "./gitignore.js";
 import { createBuilder, createDevServer, createReleaser, createTester } from "./index.js";
 import { updateNotifier } from "./updater.js";
 

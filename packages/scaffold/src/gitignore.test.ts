@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { logger } from "@zotero-plugin/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkGitIgnore } from "./gitignore.js";
-import { logger } from "./logger.js";
 
 /** Silence outside a git repository matters as much as the reminder itself. */
 describe("checkGitIgnore", () => {
