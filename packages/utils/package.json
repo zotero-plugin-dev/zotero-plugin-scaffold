@@ -41,11 +41,9 @@
   },
   "dependencies": {
     "es-toolkit": "catalog:",
-    "fs-extra": "catalog:",
     "std-env": "catalog:"
   },
   "devDependencies": {
-    "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev"
   },
   "directories": {

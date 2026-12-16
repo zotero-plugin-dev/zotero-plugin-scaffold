@@ -1,8 +1,26 @@
 import type { DeepPartial, DeepReadonly, Logger, LogLevelType, Merge } from "@zotero-plugin/utils";
 import type { BuildOptions } from "esbuild";
 import type { Hookable } from "hookable";
-import type { Manifest } from "./manifest.js";
 import type { UpdateJSON } from "./update-json.js";
+
+export interface Manifest {
+  [key: string]: any;
+  manifest_version: number;
+  name: string;
+  version: string;
+  description?: string;
+  homepage_url?: string;
+  author?: string;
+  icons?: Record<string, string>;
+  applications: {
+    zotero: {
+      id: string;
+      update_url: string;
+      strict_min_version?: string;
+      strict_max_version?: string;
+    };
+  };
+}
 
 /**
  * Placeholder type for the not-yet-implemented lint command.

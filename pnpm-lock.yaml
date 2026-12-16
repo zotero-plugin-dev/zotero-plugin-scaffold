@@ -600,16 +600,10 @@ importers:
       es-toolkit:
         specifier: 'catalog:'
         version: 1.53.2
-      fs-extra:
-        specifier: 'catalog:'
-        version: 11.4.1
       std-env:
         specifier: 'catalog:'
         version: 4.3.0
     devDependencies:
-      '@types/fs-extra':
-        specifier: catalog:dev
-        version: 11.0.4
       '@types/node':
         specifier: catalog:dev
         version: 26.6.11

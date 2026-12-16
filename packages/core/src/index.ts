@@ -6,7 +6,6 @@ export { baseDefaults, buildDefaults, buildTransform, devServerDefaults } from "
 export { BASE_DIR, CACHE_DIR, DEFAULT_DIST_TEMP_DIR } from "./constant.js";
 export type { DevServer } from "./dev-server.js";
 export { createDevServer } from "./dev-server.js";
-export type { Manifest } from "./manifest.js";
 export type {
   BaseConfig,
   BaseContextFields,
@@ -19,6 +18,7 @@ export type {
   DevServerConfig,
   DevServerContext,
   LintConfig,
+  Manifest,
   PluginIdentity,
   ResolvedBaseConfig,
   ResolvedBuildConfig,
