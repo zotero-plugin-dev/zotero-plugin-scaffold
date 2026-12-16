@@ -1,5 +1,4 @@
-import type { BuilderContext, Manifest } from "../types.js";
-import type { UpdateJSON } from "../update-json.js";
+import type { BuilderContext, Manifest, UpdateJSON } from "../types.js";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { logger } from "@zotero-plugin/utils";

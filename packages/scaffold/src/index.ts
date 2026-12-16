@@ -1,4 +1,5 @@
-import { defineConfig, loadConfig } from "./config.js";
+import { defineConfig } from "./config.js";
+import { loadConfig } from "./load-config.js";
 
 export type { AllConfig, Context, Hooks, ResolvedConfig, UserConfig } from "./types.js";
 
