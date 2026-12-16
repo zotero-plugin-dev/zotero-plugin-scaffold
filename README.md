@@ -22,7 +22,6 @@ This repository is a pnpm workspace. The published packages are:
 | --------------------------------------------------- | --------------------------------------- |
 | [`zotero-plugin-scaffold`](./packages/scaffold)     | Composition root: CLI and public facade |
 | [`@zotero-plugin/utils`](./packages/utils)          | Shared utilities                        |
-| [`@zotero-plugin/config`](./packages/config)        | Configuration contract and loader       |
 | [`@zotero-plugin/zotero-runner`](./packages/runner) | Zotero host runner                      |
 | [`@zotero-plugin/core`](./packages/core)            | Build and dev-server commands           |
 | [`@zotero-plugin/tester`](./packages/tester)        | Test command                            |
