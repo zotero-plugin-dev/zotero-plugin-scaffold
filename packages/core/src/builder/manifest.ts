@@ -1,4 +1,4 @@
-import type { Manifest } from "@zotero-plugin/config";
+import type { Manifest } from "../manifest.js";
 import type { BuilderContext } from "../types.js";
 import { logger } from "@zotero-plugin/utils";
 import { toMerged } from "es-toolkit";

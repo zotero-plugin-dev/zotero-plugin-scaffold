@@ -1,5 +1,6 @@
-import type { Manifest, UpdateJSON } from "@zotero-plugin/config";
+import type { Manifest } from "../manifest.js";
 import type { BuilderContext } from "../types.js";
+import type { UpdateJSON } from "../update-json.js";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { logger } from "@zotero-plugin/utils";

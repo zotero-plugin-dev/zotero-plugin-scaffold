@@ -1,4 +1,4 @@
-import type { ConfigTransform } from "@zotero-plugin/config";
+import type { ConfigTransform } from "@zotero-plugin/core";
 import type { VersionBumpRelease } from "bumpp";
 import type { ReleaseConfig, ResolvedReleaseConfig } from "./types.js";
 import { logger, template } from "@zotero-plugin/utils";

@@ -41,13 +41,13 @@
   },
   "dependencies": {
     "@fluent/syntax": "catalog:",
-    "@zotero-plugin/config": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
     "@zotero-plugin/zotero-runner": "workspace:*",
     "adm-zip": "catalog:",
     "es-toolkit": "catalog:",
     "esbuild": "catalog:",
     "fs-extra": "catalog:",
+    "hookable": "catalog:",
     "tinyglobby": "catalog:"
   },
   "devDependencies": {

@@ -41,7 +41,7 @@
   },
   "dependencies": {
     "@octokit/rest": "catalog:",
-    "@zotero-plugin/config": "workspace:*",
+    "@zotero-plugin/core": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
     "bumpp": "catalog:",
     "changelogen": "catalog:",

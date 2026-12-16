@@ -1,5 +1,5 @@
+import type { BaseUserConfig, ConfigTransform, ContextOf, ResolvedBaseConfig, TemplateData, UserPackageJson } from "@zotero-plugin/core";
 import type { DeepPartial } from "@zotero-plugin/utils";
-import type { BaseUserConfig, ConfigTransform, ContextOf, ResolvedBaseConfig, TemplateData, UserPackageJson } from "./types.js";
 import { dateFormat, logger, parseRepoUrl, template, toArray } from "@zotero-plugin/utils";
 import { loadConfig as c12 } from "c12";
 import { deepFreeze, isPlainObject, kebabCase } from "es-toolkit";

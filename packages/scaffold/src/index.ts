@@ -18,8 +18,8 @@ export type {
   TemplateData,
   UpdateJSON,
   UserPackageJson,
-} from "@zotero-plugin/config";
-export { BASE_DIR, baseDefaults, CACHE_DIR } from "@zotero-plugin/config";
+} from "@zotero-plugin/core";
+export { BASE_DIR, baseDefaults, CACHE_DIR } from "@zotero-plugin/core";
 
 // Build & dev server
 export {

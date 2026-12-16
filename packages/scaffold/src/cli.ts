@@ -1,4 +1,4 @@
-import type { Command, CommandFactory } from "@zotero-plugin/config";
+import type { Command, CommandFactory } from "@zotero-plugin/core";
 import type { VersionBumpRelease } from "@zotero-plugin/releaser";
 import type { Context, UserConfig } from "./types.js";
 

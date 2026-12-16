@@ -1,5 +1,5 @@
-import type { Command } from "@zotero-plugin/config";
 import type { Builder } from "./builder/index.js";
+import type { Command } from "./command.js";
 import type { DevServerContext } from "./types.js";
 import { join } from "node:path";
 import process from "node:process";

@@ -1,8 +1,23 @@
-import type { ConfigTransform } from "@zotero-plugin/config";
-import type { BuildConfig, DevServerConfig, ResolvedBuildConfig } from "./types.js";
+import type { BaseConfig, BuildConfig, ConfigTransform, DevServerConfig, ResolvedBuildConfig } from "./types.js";
 import { resolve } from "node:path";
 import { logger, template, toArray } from "@zotero-plugin/utils";
 import { mapValues } from "es-toolkit";
+
+export const baseDefaults: BaseConfig = {
+  source: "src",
+  watchIgnore: [],
+  dist: ".scaffold/build",
+
+  name: "",
+  id: "",
+  namespace: "",
+  xpiName: "",
+  xpiDownloadLink: "https://github.com/{{owner}}/{{repo}}/releases/download/v{{version}}/{{xpiName}}.xpi",
+  updateURL: "https://github.com/{{owner}}/{{repo}}/releases/download/release/{{updateJson}}",
+
+  lint: {},
+  logLevel: "INFO",
+};
 
 export const buildDefaults: BuildConfig = {
   build: {

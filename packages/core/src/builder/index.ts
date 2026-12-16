@@ -1,4 +1,4 @@
-import type { Command } from "@zotero-plugin/config";
+import type { Command } from "../command.js";
 import type { BuilderContext } from "../types.js";
 import type { EsbuildManager } from "./esbuild.js";
 import process from "node:process";

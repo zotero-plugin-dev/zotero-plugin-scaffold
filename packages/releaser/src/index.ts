@@ -1,4 +1,4 @@
-import type { Command } from "@zotero-plugin/config";
+import type { Command } from "@zotero-plugin/core";
 import type { ReleaseContext, ReleaseProvider } from "./types.js";
 import { execSync } from "node:child_process";
 import { bump } from "./bump.js";

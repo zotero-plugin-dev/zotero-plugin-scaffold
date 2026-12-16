@@ -1,9 +1,9 @@
-import type { ConfigTransform } from "@zotero-plugin/config";
+import type { ConfigTransform } from "@zotero-plugin/core";
 import type { AllConfig, Context, UserConfig } from "./types.js";
-import { baseDefaults, loadConfig as loadConfigBase } from "@zotero-plugin/config";
-import { buildDefaults, buildTransform, devServerDefaults } from "@zotero-plugin/core";
+import { baseDefaults, buildDefaults, buildTransform, devServerDefaults } from "@zotero-plugin/core";
 import { releaseDefaults, releaseTransform } from "@zotero-plugin/releaser";
 import { testDefaults, testTransform } from "@zotero-plugin/tester";
+import { loadConfig as loadConfigBase } from "./load-config.js";
 
 /**
  * Default values of all command configs.

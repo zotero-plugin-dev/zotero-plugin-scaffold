@@ -63,11 +63,11 @@
     "lib": "dist"
   },
   "dependencies": {
-    "@zotero-plugin/config": "workspace:*",
     "@zotero-plugin/core": "workspace:*",
     "@zotero-plugin/releaser": "workspace:*",
     "@zotero-plugin/tester": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
+    "c12": "catalog:",
     "commander": "catalog:",
     "es-toolkit": "catalog:",
     "fs-extra": "catalog:",

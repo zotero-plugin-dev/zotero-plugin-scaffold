@@ -1,4 +1,4 @@
-import type { ConfigTransform } from "@zotero-plugin/config";
+import type { ConfigTransform } from "@zotero-plugin/core";
 import type { ResolvedTestConfig, TestConfig } from "./types.js";
 import { relative, resolve } from "node:path";
 import process from "node:process";
