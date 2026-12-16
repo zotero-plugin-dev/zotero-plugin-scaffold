@@ -28,3 +28,4 @@ export type {
   UserPackageJson,
 } from "./types.js";
 export type { UpdateJSON } from "./update-json.js";
+export { watch } from "./watcher.js";

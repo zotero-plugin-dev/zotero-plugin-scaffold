@@ -407,6 +407,9 @@ importers:
       adm-zip:
         specifier: 'catalog:'
         version: 0.6.1
+      chokidar:
+        specifier: 'catalog:'
+        version: 6.0.0
       es-toolkit:
         specifier: 'catalog:'
         version: 1.53.2
@@ -594,9 +597,6 @@ importers:
 
   packages/utils:
     dependencies:
-      chokidar:
-        specifier: 'catalog:'
-        version: 6.0.0
       es-toolkit:
         specifier: 'catalog:'
         version: 1.53.2

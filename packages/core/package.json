@@ -44,6 +44,7 @@
     "@zotero-plugin/utils": "workspace:*",
     "@zotero-plugin/zotero-runner": "workspace:*",
     "adm-zip": "catalog:",
+    "chokidar": "catalog:",
     "es-toolkit": "catalog:",
     "esbuild": "catalog:",
     "fs-extra": "catalog:",

@@ -14,4 +14,3 @@ export type {
   DeepRequired,
   Merge,
 } from "./types.js";
-export { watch } from "./watcher.js";

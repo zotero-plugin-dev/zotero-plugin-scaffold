@@ -3,9 +3,9 @@ import type { Command } from "./command.js";
 import type { DevServerContext } from "./types.js";
 import { join } from "node:path";
 import process from "node:process";
-import { watch } from "@zotero-plugin/utils";
 import { ZoteroRunner } from "@zotero-plugin/zotero-runner";
 import { createBuilder } from "./builder/index.js";
+import { watch } from "./watcher.js";
 
 export interface DevServer extends Command {
   run: () => Promise<void>;
@@ -107,6 +107,8 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
       {
         onReady: async () => {
           await ctx.hooks.callHook("serve:ready", ctx);
+          logger.clear();
+          logger.ready("Server Ready!");
         },
         onChange: async (path) => {
           await ctx.hooks.callHook("serve:onChanged", ctx, path);
