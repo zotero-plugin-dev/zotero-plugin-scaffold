@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { BASE_DIR } from "@zotero-plugin/core";
+import { logger } from "@zotero-plugin/utils";
 import { pathExists } from "fs-extra";
-import { logger } from "./logger.js";
 
 export async function checkGitIgnore(): Promise<void> {
   if (!await pathExists(".git"))
@@ -12,7 +13,7 @@ export async function checkGitIgnore(): Promise<void> {
   }
 
   const contents = await readFile(".gitignore", "utf-8");
-  const ignores = ["node_modules", ".env", ".scaffold"];
+  const ignores = ["node_modules", ".env", BASE_DIR];
   const miss = ignores.filter(ignore => !contents.match(ignore));
 
   // since this is just a simple reminder, we don't operate the user's

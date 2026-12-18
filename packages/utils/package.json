@@ -40,13 +40,10 @@
     "node": ">=22.8.0"
   },
   "dependencies": {
-    "chokidar": "catalog:",
     "es-toolkit": "catalog:",
-    "fs-extra": "catalog:",
     "std-env": "catalog:"
   },
   "devDependencies": {
-    "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev"
   },
   "directories": {

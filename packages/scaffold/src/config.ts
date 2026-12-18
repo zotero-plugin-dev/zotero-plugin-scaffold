@@ -1,7 +1,6 @@
-import type { ConfigTransform } from "@zotero-plugin/config";
-import type { AllConfig, Context, UserConfig } from "./types.js";
-import { baseDefaults, loadConfig as loadConfigBase } from "@zotero-plugin/config";
-import { buildDefaults, buildTransform, devServerDefaults } from "@zotero-plugin/core";
+import type { ConfigTransform } from "@zotero-plugin/core";
+import type { AllConfig, UserConfig } from "./types.js";
+import { baseDefaults, buildDefaults, buildTransform, devServerDefaults } from "@zotero-plugin/core";
 import { releaseDefaults, releaseTransform } from "@zotero-plugin/releaser";
 import { testDefaults, testTransform } from "@zotero-plugin/tester";
 
@@ -30,18 +29,4 @@ export const transforms: ConfigTransform<AllConfig>[] = [
  */
 export function defineConfig(userConfig: UserConfig): UserConfig {
   return userConfig;
-}
-
-/**
- * Loads config.
- *
- * @param overrides Highest priority configuration.
- * @returns Context with user-defined and default configuration merged and resolved.
- */
-export function loadConfig(overrides?: UserConfig): Promise<Context> {
-  return loadConfigBase<UserConfig, Context>({
-    defaults,
-    overrides,
-    transforms,
-  });
 }

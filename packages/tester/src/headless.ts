@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import process from "node:process";
-import { CACHE_DIR } from "@zotero-plugin/config";
+import { CACHE_DIR } from "@zotero-plugin/core";
 import { LOG_LEVEL, logger } from "@zotero-plugin/utils";
 import { findZoteroBinary } from "@zotero-plugin/zotero-runner";
 import { isDebug, isLinux } from "std-env";

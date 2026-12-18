@@ -1,10 +1,11 @@
-import type { DeepPartial } from "@zotero-plugin/utils";
-import type { BaseUserConfig, ConfigTransform, ContextOf, ResolvedBaseConfig, TemplateData, UserPackageJson } from "./types.js";
+import type { ConfigTransform, ResolvedBaseConfig, TemplateData, UserPackageJson } from "@zotero-plugin/core";
+import type { Context, UserConfig } from "./types.js";
 import { dateFormat, logger, parseRepoUrl, template, toArray } from "@zotero-plugin/utils";
 import { loadConfig as c12 } from "c12";
 import { deepFreeze, isPlainObject, kebabCase } from "es-toolkit";
 import { readJsonSync } from "fs-extra/esm";
 import { createHooks } from "hookable";
+import { defaults, transforms } from "./config.js";
 
 /**
  * Loads the user configuration, resolves all defaults and slice-specific
@@ -12,26 +13,17 @@ import { createHooks } from "hookable";
  *
  * The returned `ctx.config` is frozen: it is an input from here on.
  *
- * @param options Configuration engine options.
- * @param options.defaults Default configuration, usually a composition of the base defaults and all slice defaults.
- * @param options.overrides Highest priority configuration, e.g. CLI arguments.
- * @param options.transforms Configuration transforms contributed by the command packages.
+ * @param overrides Highest priority configuration, e.g. CLI arguments.
+ * @returns Context with user-defined and default configuration merged and resolved.
  */
-export async function loadConfig<
-  TUser extends BaseUserConfig = BaseUserConfig,
-  TCtx extends ContextOf = ContextOf,
->(options: {
-  defaults: TUser;
-  overrides?: DeepPartial<TUser>;
-  transforms?: ConfigTransform[];
-}): Promise<TCtx> {
-  const result = await c12<TUser>({
+export async function loadConfig(overrides?: UserConfig): Promise<Context> {
+  const result = await c12<UserConfig>({
     name: "zotero-plugin",
     dotenv: true,
     packageJson: true,
 
-    defaults: options.defaults,
-    overrides: options.overrides as TUser | undefined,
+    defaults,
+    overrides: overrides as UserConfig | undefined,
   });
 
   const config = result.config as unknown as ResolvedBaseConfig & Record<string, any>;
@@ -70,7 +62,7 @@ export async function loadConfig<
   config.xpiDownloadLink = template(config.xpiDownloadLink, templateData);
 
   // Let each command package patch its own configuration
-  for (const transform of options.transforms ?? []) {
+  for (const transform of transforms as ConfigTransform[]) {
     const patch = transform(config, templateData, pkgUser);
     if (patch)
       Object.assign(config, patch);
@@ -103,5 +95,5 @@ export async function loadConfig<
     hooks,
     logger,
     templateData,
-  } as unknown as TCtx;
+  } as unknown as Context;
 }

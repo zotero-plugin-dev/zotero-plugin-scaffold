@@ -1,5 +1,4 @@
-import type { ContextOf } from "@zotero-plugin/config";
-import type { ResolvedBuildConfig } from "@zotero-plugin/core";
+import type { ContextOf, ResolvedBuildConfig } from "@zotero-plugin/core";
 import type { Merge } from "@zotero-plugin/utils";
 
 export interface TestConfig {

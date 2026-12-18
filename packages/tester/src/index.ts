@@ -1,10 +1,8 @@
-import type { Command } from "@zotero-plugin/config";
-import type { Builder } from "@zotero-plugin/core";
+import type { Builder, Command } from "@zotero-plugin/core";
 import type { TestContext } from "./types.js";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { createBuilder } from "@zotero-plugin/core";
-import { watch } from "@zotero-plugin/utils";
+import { createBuilder, watch } from "@zotero-plugin/core";
 import { ZoteroRunner } from "@zotero-plugin/zotero-runner";
 import { emptyDir } from "fs-extra/esm";
 import { TESTER_DATA_DIR, TESTER_PLUGIN_DIR, TESTER_PLUGIN_ID, TESTER_PROFILE_DIR } from "./constant.js";

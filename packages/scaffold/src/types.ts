@@ -1,8 +1,10 @@
-import type { BaseConfig, ContextOf, ResolvedBaseConfig } from "@zotero-plugin/config";
 import type {
+  BaseConfig,
   BuildConfig,
   BuildHooks,
+  ContextOf,
   DevServerConfig,
+  ResolvedBaseConfig,
   ResolvedBuildConfig,
   ResolvedDevServerConfig,
   ServeHooks,

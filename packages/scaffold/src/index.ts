@@ -1,4 +1,5 @@
-import { defineConfig, loadConfig } from "./config.js";
+import { defineConfig } from "./config.js";
+import { loadConfig } from "./load-config.js";
 
 export type { AllConfig, Context, Hooks, ResolvedConfig, UserConfig } from "./types.js";
 
@@ -18,8 +19,8 @@ export type {
   TemplateData,
   UpdateJSON,
   UserPackageJson,
-} from "@zotero-plugin/config";
-export { BASE_DIR, baseDefaults, CACHE_DIR } from "@zotero-plugin/config";
+} from "@zotero-plugin/core";
+export { BASE_DIR, baseDefaults, CACHE_DIR } from "@zotero-plugin/core";
 
 // Build & dev server
 export {

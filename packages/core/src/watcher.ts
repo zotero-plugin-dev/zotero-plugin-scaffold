@@ -1,9 +1,8 @@
 import type { FSWatcher } from "chokidar";
 import type { Stats } from "node:fs";
+import { logger, toArray } from "@zotero-plugin/utils";
 import chokidar from "chokidar";
 import { debounce } from "es-toolkit";
-import { logger } from "./logger.js";
-import { toArray } from "./string.js";
 
 /**
  * Watch files and run the given handlers on change.
@@ -41,8 +40,6 @@ export function watch(
     .on("ready", async () => {
       if (event.onReady)
         await event.onReady();
-      logger.clear();
-      logger.ready("Server Ready!");
     })
     .on("change", async (path) => {
       logger.clear();

@@ -1,4 +1,4 @@
-import type { ContextOf } from "@zotero-plugin/config";
+import type { ContextOf } from "@zotero-plugin/core";
 import type { VersionBumpRelease } from "bumpp";
 import type { GitCommit } from "changelogen";
 
