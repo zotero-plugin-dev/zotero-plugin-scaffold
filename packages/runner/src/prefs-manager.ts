@@ -242,3 +242,93 @@ function makeLiteral(value: PrefValue): Literal {
     value,
   } as Literal;
 }
+
+/**
+ * AST example, parsed from below content by `@swc-next/parser`.
+ *
+ * @example
+ * pref("key2", "value")
+ * pref("key1", -1)
+ */
+const _ast_example = {
+  type: "Program",
+  start: 0,
+  end: 39,
+  sourceType: "script",
+  hashbang: null,
+  body: [
+    {
+      type: "ExpressionStatement",
+      start: 0,
+      end: 21,
+      expression: {
+        type: "CallExpression",
+        start: 0,
+        end: 21,
+        callee: {
+          type: "Identifier",
+          start: 0,
+          end: 4,
+          name: "pref",
+        },
+        arguments: [
+          {
+            type: "Literal",
+            start: 5,
+            end: 11,
+            value: "key2",
+            raw: "\"key2\"",
+          },
+          {
+            type: "Literal",
+            start: 13,
+            end: 20,
+            value: "value",
+            raw: "\"value\"",
+          },
+        ],
+        optional: false,
+      },
+    },
+    {
+      type: "ExpressionStatement",
+      start: 22,
+      end: 38,
+      expression: {
+        type: "CallExpression",
+        start: 22,
+        end: 38,
+        callee: {
+          type: "Identifier",
+          start: 22,
+          end: 26,
+          name: "pref",
+        },
+        arguments: [
+          {
+            type: "Literal",
+            start: 27,
+            end: 33,
+            value: "key1",
+            raw: "\"key1\"",
+          },
+          {
+            type: "UnaryExpression",
+            start: 35,
+            end: 37,
+            operator: "-",
+            prefix: true,
+            argument: {
+              type: "Literal",
+              start: 36,
+              end: 37,
+              value: 1,
+              raw: "1",
+            },
+          },
+        ],
+        optional: false,
+      },
+    },
+  ],
+};

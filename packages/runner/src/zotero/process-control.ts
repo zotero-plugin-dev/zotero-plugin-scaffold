@@ -3,15 +3,20 @@ import { execSync } from "node:child_process";
 import process from "node:process";
 import { isLinux, isMacOS, isWindows } from "std-env";
 
-/**
- * Run the configured kill command override, or the platform-specific command.
- */
-export function runKillCommand(platformCommand: () => string): void {
+/** Run the configured kill command override, or the built platform command. */
+function runKillCommand(command: string): void {
   if (process.env.ZOTERO_PLUGIN_KILL_COMMAND) {
     execSync(process.env.ZOTERO_PLUGIN_KILL_COMMAND);
     return;
   }
-  execSync(platformCommand());
+  execSync(command);
+}
+
+/** Force-kill a single process by PID. */
+export function killZoteroByPid(pid: number): void {
+  runKillCommand(isWindows
+    ? `taskkill /f /pid ${pid}`
+    : `kill -9 ${pid}`);
 }
 
 /** True while the OS still reports the given PID. */
@@ -89,10 +94,10 @@ export function killZoteroByProfile(profilePath: string): void {
         "| ForEach-Object { taskkill /f /pid $_.ProcessId 2>$null | Out-Null };",
       ].join("");
       const encoded = Buffer.from(script, "utf16le").toString("base64");
-      runKillCommand(() => `powershell -NoProfile -EncodedCommand ${encoded}`);
+      runKillCommand(`powershell -NoProfile -EncodedCommand ${encoded}`);
     }
     else if (isMacOS || isLinux) {
-      runKillCommand(() => `pkill -9 -f "${profilePath}"`);
+      runKillCommand(`pkill -9 -f "${profilePath}"`);
       // Linux: content processes share the profile path in /proc cmdline
       // (unlike Windows), so pkill -f already covers them.
     }

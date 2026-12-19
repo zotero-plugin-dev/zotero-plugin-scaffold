@@ -28,7 +28,7 @@ const APP_PATHS_KEYS = [
 
 export function findZoteroBinary(): ZoteroBinaryInfo | undefined {
   return zoteroBinaryCandidates()
-    .map(candidate => validate(candidate))
+    .map(candidate => validateZoteroBinary(candidate))
     .find(info => info !== undefined);
 }
 
@@ -96,7 +96,7 @@ export function parseZoteroIni(iniText: string): Pick<ZoteroBinaryInfo, "version
   };
 }
 
-export function validate(binaryPath: string): ZoteroBinaryInfo | undefined {
+export function validateZoteroBinary(binaryPath: string): ZoteroBinaryInfo | undefined {
   let stats: Stats;
   try {
     stats = statSync(binaryPath);

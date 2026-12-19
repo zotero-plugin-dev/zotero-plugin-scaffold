@@ -5,12 +5,11 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { logger } from "@zotero-plugin/utils";
 import { ensureDir, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
-import { isWindows } from "std-env";
 import { PrefsManager } from "./prefs-manager.js";
-import { findZoteroBinary, validate, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
+import { findZoteroBinary, validateZoteroBinary, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
 import { captureOutputToLogFiles } from "./zotero/log.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
-import { isPidAlive, isZoteroRunningByProfile, killZoteroByProfile, runKillCommand } from "./zotero/process-control.js";
+import { isPidAlive, isZoteroRunningByProfile, killZoteroByPid, killZoteroByProfile } from "./zotero/process-control.js";
 import { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
 
 /** An entry of Zotero's extensions.json (the fields this runner touches). */
@@ -100,7 +99,7 @@ export class ZoteroRunner {
     let binaryInfo: ZoteroBinaryInfo;
     const explicitBinaryPath = options.binary?.path?.trim();
     if (explicitBinaryPath) {
-      const info = validate(explicitBinaryPath);
+      const info = validateZoteroBinary(explicitBinaryPath);
       if (!info)
         throw new Error(zoteroNotFoundMessage([explicitBinaryPath]));
       binaryInfo = info;
@@ -391,9 +390,7 @@ export class ZoteroRunner {
     const pid = this.process?.pid;
     if (pid && isPidAlive(pid)) {
       try {
-        runKillCommand(() => isWindows
-          ? `taskkill /f /pid ${pid}`
-          : `kill -9 ${pid}`);
+        killZoteroByPid(pid);
       }
       catch {
         logger.fail("Kill Zotero failed.");
