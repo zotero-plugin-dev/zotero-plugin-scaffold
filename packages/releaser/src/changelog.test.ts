@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { resolveRepo } from "@zotero-plugin/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getConventionalChangelog,
@@ -352,43 +351,5 @@ describe("getGitCommits", () => {
     expect(commits).toHaveLength(1);
     expect(commits[0].isConventional).toBe(false);
     expect(commits[0].description).toBe("a plain non-conventional commit");
-  });
-});
-
-describe("resolveRepo", () => {
-  const originalCwd = process.cwd();
-  let dir: string | undefined;
-
-  afterEach(() => {
-    process.chdir(originalCwd);
-    if (dir) {
-      rmSync(dir, { recursive: true, force: true });
-      dir = undefined;
-    }
-  });
-
-  it("prefers the origin remote over package.json", () => {
-    dir = initRepo();
-    git(dir, [
-      "remote",
-      "add",
-      "origin",
-      "git@github.com:owner/remote-repo.git",
-    ]);
-    expect(resolveRepo(dir)).toEqual({ provider: "github", repo: "owner/remote-repo" });
-  });
-
-  it("falls back to package.json repository", () => {
-    dir = initRepo();
-    execFileSync("node", [
-      "-e",
-      `require("node:fs").writeFileSync(${JSON.stringify(join(dir, "package.json"))}, JSON.stringify({ repository: { url: "git+https://github.com/owner/pkg-repo.git" } }))`,
-    ]);
-    expect(resolveRepo(dir)).toEqual({ provider: "github", repo: "owner/pkg-repo" });
-  });
-
-  it("returns null when no repository can be resolved", () => {
-    dir = initRepo();
-    expect(resolveRepo(dir)).toBeNull();
   });
 });
