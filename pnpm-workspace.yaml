@@ -14,7 +14,7 @@ packages:
   - playground
 
 overrides:
-  vite: ^8.4.0
+  vite: ^8.4.4
 
 allowBuilds:
   es5-ext: false
@@ -24,8 +24,8 @@ catalog:
   "@fluent/syntax": ^0.19.0
   "@octokit/rest": ^22.0.1
   "@sinonjs/fake-timers": ^15.5.0
-  "@swc-next/generator": ^0.10.0
-  "@swc-next/parser": ^0.10.0
+  "@swc-next/generator": ^0.11.0
+  "@swc-next/parser": ^0.11.0
   "@types/chai": ^5.2.3
   "@types/mocha": ^10.0.10
   "@vitest/expect": ^5.1.2
@@ -35,9 +35,9 @@ catalog:
   c12: 4.0.0-rc.4
   chai: ^6.3.0
   changelogen: ^0.6.2
-  chokidar: ^6.0.0
+  chokidar: ^6.0.1
   commander: ^15.1.0
-  es-toolkit: ^1.53.2
+  es-toolkit: ^1.54.0
   esbuild: ^0.28.2
   fs-extra: ^11.4.1
   hookable: ^6.1.2
@@ -51,16 +51,16 @@ catalogs:
   dev:
     "@antfu/eslint-config": ^10.0.0
     "@commander-js/extra-typings": ^15.1.0
-    "@shikijs/vitepress-twoslash": ^4.6.0
+    "@shikijs/vitepress-twoslash": ^4.6.1
     "@types/fs-extra": ^11.0.4
-    "@types/node": ^26.6.11
-    "@typescript/native": npm:typescript@^7.0.2
-    eslint: ^10.16.0
+    "@types/node": ^26.6.12
+    "@typescript/native": npm:typescript@^7.1.2
+    eslint: ^10.17.0
     eslint-plugin-format: ^2.0.1
     husky: ^9.1.7
-    lint-staged: ^17.6.3
+    lint-staged: ^17.7.0
     oxc-minify: ^0.156.0
-    tsdown: ^0.23.7
+    tsdown: ^0.23.10
     typescript: ~6.0.3
     unplugin-raw: ^0.8.0
     vitepress: 2.0.0-alpha.21
