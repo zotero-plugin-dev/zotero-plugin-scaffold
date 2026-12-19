@@ -38,7 +38,6 @@ catalog:
   commander: ^15.1.0
   es-toolkit: ^1.54.0
   esbuild: ^0.28.2
-  fs-extra: ^11.4.1
   hookable: ^6.1.2
   mocha: ^12.0.3
   std-env: ^4.3.0
@@ -52,7 +51,6 @@ catalogs:
     "@antfu/eslint-config": ^10.0.0
     "@commander-js/extra-typings": ^15.1.0
     "@shikijs/vitepress-twoslash": ^4.6.1
-    "@types/fs-extra": ^11.0.4
     "@types/node": ^26.6.12
     "@typescript/native": npm:typescript@^7.1.2
     eslint: ^10.17.0

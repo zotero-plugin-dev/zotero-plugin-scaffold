@@ -1,10 +1,10 @@
 import type { Builder, Command } from "@zotero-plugin/core";
 import type { TestContext } from "./types.js";
+import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { createBuilder, watch } from "@zotero-plugin/core";
 import { ZoteroRunner } from "@zotero-plugin/zotero-runner";
-import { emptyDir } from "fs-extra/esm";
 import { TESTER_DATA_DIR, TESTER_PLUGIN_DIR, TESTER_PLUGIN_ID, TESTER_PROFILE_DIR } from "./constant.js";
 import { isTestFileName } from "./entries.js";
 import { prepareHeadless } from "./headless.js";
@@ -90,9 +90,10 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
   }
 
   async function run(): Promise<void> {
-    await emptyDir(TESTER_PROFILE_DIR);
-    await emptyDir(TESTER_DATA_DIR);
-    await emptyDir(TESTER_PLUGIN_DIR);
+    for (const dir of [TESTER_PROFILE_DIR, TESTER_DATA_DIR, TESTER_PLUGIN_DIR]) {
+      await rm(dir, { recursive: true, force: true });
+      await mkdir(dir, { recursive: true });
+    }
     await ctx.hooks.callHook("test:init", ctx);
 
     await builder.run({ pack: false });

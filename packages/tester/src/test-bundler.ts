@@ -5,9 +5,8 @@ import { copyFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { logger } from "@zotero-plugin/utils";
+import { logger, outputFile, outputJSON } from "@zotero-plugin/utils";
 import { build, context } from "esbuild";
-import { outputFile, outputJSON } from "fs-extra/esm";
 import { TEST_API_IDS } from "./apis.js";
 import { TESTER_PLUGIN_DIR } from "./constant.js";
 import { createTestFileFilter, resolveTestEntries } from "./entries.js";
@@ -222,7 +221,7 @@ export class TestBundler {
   private async generateTestResources(): Promise<void> {
     // bootstrap
     const manifest = generateManifest();
-    await outputJSON(`${TESTER_PLUGIN_DIR}/manifest.json`, manifest, { spaces: 2 });
+    await outputJSON(`${TESTER_PLUGIN_DIR}/manifest.json`, manifest);
 
     // manifest
     const bootstrap = generateBootstrap({

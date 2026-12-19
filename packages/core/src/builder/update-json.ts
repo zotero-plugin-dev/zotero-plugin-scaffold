@@ -1,8 +1,7 @@
 import type { BuilderContext, Manifest, UpdateJSON } from "../types.js";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
-import { logger } from "@zotero-plugin/utils";
-import { readJSON, writeJson } from "fs-extra/esm";
+import { logger, outputJSON, readJSON } from "@zotero-plugin/utils";
 
 export function generateHash(
   filePath: string,
@@ -40,9 +39,7 @@ export default async function buildUpdateJson(ctx: BuilderContext): Promise<void
   const { dist, xpiName, id, xpiDownloadLink, build } = ctx.config;
   const { version } = ctx;
 
-  const manifest = await readJSON(
-    `${dist}/addon/manifest.json`,
-  ) as Manifest;
+  const manifest = await readJSON<Manifest>(`${dist}/addon/manifest.json`);
   const min = manifest.applications?.zotero?.strict_min_version;
   const max = manifest.applications?.zotero?.strict_max_version;
 
@@ -71,9 +68,9 @@ export default async function buildUpdateJson(ctx: BuilderContext): Promise<void
     },
   };
 
-  await writeJson(`${dist}/update-beta.json`, data, { spaces: 2 });
+  await outputJSON(`${dist}/update-beta.json`, data);
   if (!ctx.templateData.isPreRelease)
-    await writeJson(`${dist}/update.json`, data, { spaces: 2 });
+    await outputJSON(`${dist}/update.json`, data);
 
   logger.debug(
     `Prepare Update.json for ${

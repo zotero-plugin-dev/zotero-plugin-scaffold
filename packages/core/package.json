@@ -47,12 +47,10 @@
     "chokidar": "catalog:",
     "es-toolkit": "catalog:",
     "esbuild": "catalog:",
-    "fs-extra": "catalog:",
     "hookable": "catalog:",
     "tinyglobby": "catalog:"
   },
   "devDependencies": {
-    "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev"
   },
   "directories": {

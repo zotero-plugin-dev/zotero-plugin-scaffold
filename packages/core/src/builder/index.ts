@@ -1,10 +1,10 @@
 import type { Command } from "../command.js";
 import type { BuilderContext } from "../types.js";
 import type { EsbuildManager } from "./esbuild.js";
+import { mkdir, rm } from "node:fs/promises";
 import process from "node:process";
 import { styleText } from "node:util";
 import { dateFormat } from "@zotero-plugin/utils";
-import { emptyDir } from "fs-extra/esm";
 
 import copyAssets from "./assets.js";
 import { createEsbuildManager } from "./esbuild.js";
@@ -56,7 +56,8 @@ export async function createBuilder(ctx: BuilderContext): Promise<Builder> {
   async function prepareAssets(): Promise<void> {
     const { source, namespace, dist, build } = ctx.config;
 
-    await emptyDir(dist);
+    await rm(dist, { recursive: true, force: true });
+    await mkdir(dist, { recursive: true });
     await ctx.hooks.callHook("build:mkdir", ctx);
 
     await copyAssets([...source], dist, [...build.assets]);

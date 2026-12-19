@@ -1,10 +1,11 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ZoteroBinaryInfo } from "./zotero/binary-locator.js";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { logger } from "@zotero-plugin/utils";
-import { ensureDir, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
+import { logger, outputFile, outputJSON, readJSON } from "@zotero-plugin/utils";
 import { PrefsManager } from "./prefs-manager.js";
 import { findZoteroBinary, validateZoteroBinary, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
 import { captureOutputToLogFiles } from "./zotero/log.js";
@@ -173,7 +174,7 @@ export class ZoteroRunner {
     const { path, createIfMissing } = this.options.profile;
 
     // Ensure profile
-    if (!await pathExists(path)) {
+    if (!existsSync(path)) {
       if (!createIfMissing)
         throw new Error("The 'profile.path' does not exist and 'createIfMissing' is false.");
       await this.createProfile(path);
@@ -183,7 +184,7 @@ export class ZoteroRunner {
     const prefsPath = join(path, "prefs.js");
     const prefsManager = new PrefsManager("user_pref");
     prefsManager.setPrefs(defaultPrefs);
-    if (await pathExists(prefsPath))
+    if (existsSync(prefsPath))
       await prefsManager.read(prefsPath);
     prefsManager.setPrefs(this.options.profile.customPrefs);
     prefsManager.setPrefs({
@@ -200,7 +201,7 @@ export class ZoteroRunner {
 
   private async createProfile(path: string) {
     logger.debug(`Creating profile at ${path}...`);
-    await ensureDir(path);
+    await mkdir(path, { recursive: true });
   }
 
   private async startZoteroInstance() {
@@ -288,15 +289,15 @@ export class ZoteroRunner {
 
     // Delete XPI file
     const addonXpiFilePath = join(this.options.profile.path, `extensions/${id}.xpi`);
-    if (await pathExists(addonXpiFilePath)) {
-      await remove(addonXpiFilePath);
+    if (existsSync(addonXpiFilePath)) {
+      await rm(addonXpiFilePath, { force: true });
       logger.debug(`XPI file found, removed.`);
     }
 
     // Force enable plugin in extensions.json
     const addonInfoFilePath = join(this.options.profile.path, "extensions.json");
-    if (await pathExists(addonInfoFilePath)) {
-      const content = await readJSON(addonInfoFilePath) as { addons: AddonInfo[] };
+    if (existsSync(addonInfoFilePath)) {
+      const content = await readJSON<{ addons: AddonInfo[] }>(addonInfoFilePath);
       content.addons = content.addons.map((addon) => {
         if (addon.id === id && addon.active === false) {
           addon.active = true;

@@ -1,13 +1,13 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { BASE_DIR } from "@zotero-plugin/core";
 import { logger } from "@zotero-plugin/utils";
-import { pathExists } from "fs-extra";
 
 export async function checkGitIgnore(): Promise<void> {
-  if (!await pathExists(".git"))
+  if (!existsSync(".git"))
     return;
 
-  if (!await pathExists(".gitignore")) {
+  if (!existsSync(".gitignore")) {
     logger.warn("No .gitignore file found");
     return;
   }

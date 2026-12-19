@@ -1,7 +1,7 @@
 import type { Project } from "../helpers/project";
-import { pathExists } from "fs-extra/esm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCli } from "../helpers/cli";
+import { pathExists } from "../helpers/fs";
 import { createProject } from "../helpers/project";
 
 /** The command layer: what the bins accept, and what they do without Zotero. */

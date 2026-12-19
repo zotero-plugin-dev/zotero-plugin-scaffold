@@ -2,10 +2,10 @@ import type { CliProcess } from "../helpers/cli";
 import type { Project } from "../helpers/project";
 import { writeFile } from "node:fs/promises";
 import process from "node:process";
-import { pathExists } from "fs-extra/esm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startCli } from "../helpers/cli";
 import { clearEvents, readEvents, waitForEvent } from "../helpers/events";
+import { pathExists } from "../helpers/fs";
 import { createProject } from "../helpers/project";
 import { defaultProfileOf, killZoteroByProfile, waitForZoteroExit } from "../helpers/zotero";
 

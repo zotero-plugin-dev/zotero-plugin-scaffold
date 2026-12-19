@@ -339,18 +339,6 @@ replaceInFile({
 });
 ```
 
-### fs-extra
-
-> Node.js: Extra methods for the `fs` object like `copy()`, `remove()`, `mkdirs()`.
-
-Refer to the [fs-extra documentation](https://github.com/jprichardson/node-fs-extra).
-
-```ts
-import { fse } from "zotero-plugin-scaffold/vendor";
-
-fse.copy("a.txt", "b.txt");
-```
-
 ### es-toolkit
 
 > es-toolkit: State-of-the-art JavaScript utility library
