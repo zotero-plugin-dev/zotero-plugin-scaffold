@@ -1,6 +1,6 @@
 import type { ContextOf } from "@zotero-plugin/core";
 import type { VersionBumpRelease } from "bumpp";
-import type { GitCommit } from "changelogen";
+import type { GitCommit } from "tiny-conventional-commits-parser";
 
 export interface ReleaseConfig {
   release: {
@@ -108,16 +108,16 @@ export interface ReleaseConfig {
     /**
      * Changelog.
      *
-     * - '':  Use convention-based changelogs to generate changelogs grouped
-     *        by type when the first commit is a convention-based commit.
-     *        Otherwise, a list of commit messages.
+     * - '':  Generate a Markdown changelog grouped into Breaking Changes,
+     *        New Features, Fixes and Others. Non-conventional commits are
+     *        listed under Others.
      * - string: a command line with changelog output to stdout.
      * - function: a function that returns the changelog.
      *
      * 变更日志。
      *
-     * - "": 使用约定式变更日志，当第一次提交是约定式提交时，将按类型分组生成变更日志。
-     *       否则，则为提交消息的列表。
+     * - "": 生成分为 Breaking Changes、New Features、Fixes 与 Others 四个分区的
+     *       Markdown 变更日志；非规范提交归入 Others。
      * - string: 命令行，变更日志输出到 stdout
      * - function: 一个函数，返回变更日志。
      *

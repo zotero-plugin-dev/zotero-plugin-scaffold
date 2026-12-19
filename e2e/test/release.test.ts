@@ -146,6 +146,17 @@ describe("release: bump", () => {
     expect(result.stdout).toContain("fix a bug");
   });
 
+  it("includes non-conventional commits in Others", async () => {
+    await addCommit(project, "a plain non-conventional change");
+
+    const result = await runCli("zorelease", ["patch", "-y"], { cwd: project.dir });
+    expect(result.code).toBe(0);
+
+    const changelog = await project.read(".scaffold/changelog.md");
+    expect(changelog).toContain("### 📦 Others");
+    expect(changelog).toContain("a plain non-conventional change");
+  });
+
   it("bumps a prerelease with --preid", async () => {
     await addCommit(project, "feat: another feature");
 

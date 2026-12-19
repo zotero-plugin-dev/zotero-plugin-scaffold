@@ -231,7 +231,24 @@ export default defineConfig({
 
 ## Changelog
 
-By default, Scaffold uses [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/) for the changelog, but you can modify this via `release.changelog`.
+By default, Scaffold parses [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/) between the previous tag and the current release tag, and renders a Markdown changelog with four sections:
+
+| Section             | Commits                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| ⚠️ Breaking Changes | `remove` commits and any commit marked breaking (`!` or `BREAKING CHANGE:`); shown only here |
+| ✨ New Features     | `feat`, `add`                                                                                |
+| 🩹 Fixes            | `fix`, `change`, `perf`                                                                      |
+| 📦 Others           | every other type, including non-conventional commits                                         |
+
+Each entry links its pull request, issue or commit when the repository is hosted on GitHub, and ends with the git author name (`by @author`). The tagged release commit itself is excluded from the changelog, and the changelog starts with a compare link when a previous tag exists. The section titles are exported as `SECTION_TITLES` if you want to render your own changelog.
+
+You can customize the changelog via `release.changelog`:
+
+- `""` (default): the built-in four-section changelog;
+- a string: a command whose stdout is used as the changelog;
+- a function: receives the release context and the parsed commits, and returns the changelog.
+
+The parsed commits use the `GitCommit` type re-exported from the `@zotero-plugin/releaser` package (compatible with `tiny-conventional-commits-parser`).
 
 ```ts twoslash
 import { defineConfig } from "zotero-plugin-scaffold";

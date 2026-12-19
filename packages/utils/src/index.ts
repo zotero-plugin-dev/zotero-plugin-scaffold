@@ -4,7 +4,9 @@ export { getMimeTypeByFileName } from "./mime.js";
 export { is32BitNumber } from "./number.js";
 export { toPosix } from "./path.js";
 export { ExitSignals, whenExit } from "./process.js";
-export { dateFormat, parseRepoUrl, template, toArray } from "./string.js";
+export { parseRepoUrl, resolveRepo } from "./repo.js";
+export type { ResolvedRepo } from "./repo.js";
+export { dateFormat, template, toArray } from "./string.js";
 export type {
   DeepNonNullable,
   DeepPartial,

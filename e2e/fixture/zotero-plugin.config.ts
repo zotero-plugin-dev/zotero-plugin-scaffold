@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { defineConfig } from "zotero-plugin-scaffold";
 
@@ -122,7 +122,10 @@ export default defineConfig({
     hooks: {
       "release:init": ev("release:init"),
       "release:push": ev("release:push"),
-      "release:done": ev("release:done"),
+      "release:done": (ctx) => {
+        ev("release:done")();
+        writeFileSync(".scaffold/changelog.md", ctx.changelog ?? "");
+      },
     },
   },
 });
