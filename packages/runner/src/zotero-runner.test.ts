@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZoteroRunner } from "./zotero-runner.js";
 
@@ -58,12 +58,39 @@ describe("runner constructor", () => {
     expect(runner.binaryInfo.path).toBe("/fake/zotero");
   });
 
-  it("defaults the profile path when none is provided", () => {
+  it("resolves the default profile path and keeps an omitted dataDir empty", () => {
     findZoteroBinaryMock.mockReturnValue({ path: "/fake/zotero" });
 
     const runner = new ZoteroRunner({});
-    const options = (runner as unknown as { options: { profile: { path: string } } }).options;
+    const options = (runner as unknown as { options: { profile: { path: string; dataDir: string } } }).options;
 
-    expect(options.profile.path).toBe("./.scaffold/profile");
+    expect(options.profile.path).toBe(resolve("./.scaffold/profile"));
+    expect(options.profile.dataDir).toBe("");
+  });
+
+  it("resolves relative paths at construction", () => {
+    findZoteroBinaryMock.mockReturnValue({ path: "/fake/zotero" });
+
+    const runner = new ZoteroRunner({
+      binary: { debugLogDir: "./rel-logs" },
+      profile: { path: "./rel-profile", dataDir: "./rel-data" },
+      plugins: {
+        list: [
+          { id: "a", sourceDir: "./rel-addon" },
+        ],
+      },
+    });
+    const options = (runner as unknown as {
+      options: {
+        binary: { debugLogDir: string };
+        profile: { path: string; dataDir: string };
+        plugins: { list: { sourceDir: string }[] };
+      };
+    }).options;
+
+    expect(options.profile.path).toBe(resolve("./rel-profile"));
+    expect(options.profile.dataDir).toBe(resolve("./rel-data"));
+    expect(options.binary.debugLogDir).toBe(resolve("./rel-logs"));
+    expect(options.plugins.list[0]?.sourceDir).toBe(resolve("./rel-addon"));
   });
 });

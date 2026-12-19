@@ -67,6 +67,7 @@ export interface PluginsOptions {
 
 export interface PluginInfo {
   id: string;
+  /** Plugin source directory. Relative paths are resolved against the cwd at construction. */
   sourceDir: string;
 }
 
@@ -92,15 +93,21 @@ export class ZoteroRunner {
   public readonly binaryInfo: ZoteroBinaryInfo;
 
   constructor(options: ZoteroRunnerOptions) {
-    const profilePath = options.profile?.path?.trim() || "./.scaffold/profile";
-    const profileDataDir = options.profile?.dataDir?.trim() || "";
+    // Resolve every path once so internal uses (args, log capture, profile
+    // checks, plugin maps) compare and pass around the same absolute paths.
+    const profilePath = resolve(options.profile?.path?.trim() || "./.scaffold/profile");
+    const rawDataDir = options.profile?.dataDir?.trim();
+    const profileDataDir = rawDataDir
+      ? resolve(rawDataDir)
+      : "";
 
     let binaryInfo: ZoteroBinaryInfo;
     const explicitBinaryPath = options.binary?.path?.trim();
     if (explicitBinaryPath) {
-      const info = validateZoteroBinary(explicitBinaryPath);
+      const resolvedBinaryPath = resolve(explicitBinaryPath);
+      const info = validateZoteroBinary(resolvedBinaryPath);
       if (!info)
-        throw new Error(zoteroNotFoundMessage([explicitBinaryPath]));
+        throw new Error(zoteroNotFoundMessage([resolvedBinaryPath]));
       binaryInfo = info;
     }
     else if (options.binary?.autoDetect === false) {
@@ -122,7 +129,7 @@ export class ZoteroRunner {
         devtools: options.binary?.devtools ?? true,
         debugWindow: options.binary?.debugWindow ?? false,
         debugLog: options.binary?.debugLog ?? false,
-        debugLogDir: options.binary?.debugLogDir?.trim() || "./logs",
+        debugLogDir: resolve(options.binary?.debugLogDir?.trim() || "./logs"),
       },
       profile: {
         path: profilePath,
@@ -132,7 +139,10 @@ export class ZoteroRunner {
       },
       plugins: {
         asProxy: options.plugins?.asProxy ?? false,
-        list: options.plugins?.list ?? [],
+        list: (options.plugins?.list ?? []).map(plugin => ({
+          ...plugin,
+          sourceDir: resolve(plugin.sourceDir),
+        })),
       },
     };
 
@@ -196,12 +206,10 @@ export class ZoteroRunner {
   private async startZoteroInstance() {
     // Build args
     const args: string[] = ["--purgecaches", "-no-remote"];
-    if (this.options.profile.path) {
-      args.push("-profile", resolve(this.options.profile.path));
-    }
+    args.push("-profile", this.options.profile.path);
     if (this.options.profile.dataDir) {
       // '--dataDir' required absolute path
-      args.push("--dataDir", resolve(this.options.profile.dataDir));
+      args.push("--dataDir", this.options.profile.dataDir);
     }
     if (this.options.binary.devtools) {
       args.push("--jsdebugger");
@@ -234,8 +242,7 @@ export class ZoteroRunner {
     logger.debug(`Zotero started, pid: ${this.process.pid}`);
 
     if (this.options.binary.debugLog) {
-      const logDir = resolve(this.options.binary.debugLogDir);
-      captureOutputToLogFiles(this.process, logDir);
+      captureOutputToLogFiles(this.process, this.options.binary.debugLogDir);
     }
     else {
       // Always consume stdout/stderr (even when logging is off) to avoid
@@ -251,8 +258,7 @@ export class ZoteroRunner {
 
   private async installTemporaryPlugins() {
     // Install all the temporary addons.
-    for (const plugin of this.options.plugins.list) {
-      const sourceDir = resolve(plugin.sourceDir);
+    for (const { sourceDir } of this.options.plugins.list) {
       const addonId = await this.remoteFirefox
         .installTemporaryAddon(sourceDir)
         .then((installResult) => {
@@ -270,14 +276,13 @@ export class ZoteroRunner {
   private async installProxyPlugin(id: string, sourceDir: string) {
     // Create a proxy file
     const addonProxyFilePath = join(this.options.profile.path, `extensions/${id}`);
-    const buildPath = resolve(sourceDir);
 
-    await outputFile(addonProxyFilePath, buildPath);
+    await outputFile(addonProxyFilePath, sourceDir);
     logger.debug(
       [
         `Addon proxy file has been updated.`,
         `  File path: ${addonProxyFilePath}`,
-        `  Addon path: ${buildPath}`,
+        `  Addon path: ${sourceDir}`,
       ].join("\n"),
     );
 
@@ -320,7 +325,7 @@ export class ZoteroRunner {
   }> {
     const resolvedSourceDir = resolve(sourceDir);
     const addonId = this.pluginAddonIds.get(resolvedSourceDir)
-      ?? this.options.plugins.list.find(p => resolve(p.sourceDir) === resolvedSourceDir)?.id;
+      ?? this.options.plugins.list.find(p => p.sourceDir === resolvedSourceDir)?.id;
 
     if (!addonId) {
       return {
@@ -360,7 +365,7 @@ export class ZoteroRunner {
    * hold a runner should use this instead of re-deriving the profile path.
    */
   public isRunning(): boolean {
-    return isZoteroRunningByProfile(resolve(this.options.profile.path));
+    return isZoteroRunningByProfile(this.options.profile.path);
   }
 
   /**
@@ -382,6 +387,6 @@ export class ZoteroRunner {
     if (!this.isRunning())
       return;
 
-    killZoteroByProfile(resolve(this.options.profile.path));
+    killZoteroByProfile(this.options.profile.path);
   }
 }
