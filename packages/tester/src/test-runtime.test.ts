@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createNodeBuiltinStubPlugin, createTestApiPlugin, resolveRuntimeEntry } from "./test-bundler.js";
+import { createNodeBuiltinStubPlugin, createTestApiPlugin, resolveRuntimeEntry, resolveVendorMochaPath } from "./test-bundler.js";
 import { FAKE_TIMERS_MARKER, VITEST_SPY_MARKER } from "./test-markers.js";
 
 /**
@@ -189,26 +189,25 @@ function passedTitles(requests: unknown[]): string[] {
 
 describe("test runtime integrations", () => {
   let dir: string;
+  let mochaCode: string;
   let runtimeCode: string;
   let spyCode: string;
   let timersCode: string;
 
   /**
-   * The files the test page loads, in the order it loads them: the runtime
-   * first, then the units. `index.xhtml` runs mocha last; the harness waits for
-   * the run instead.
+   * The files the test page loads, in the order it loads them: mocha.js first
+   * (it attaches the `mocha` / `Mocha` globals), then the runtime, then the
+   * units. `index.xhtml` runs mocha last; the harness waits for the run
+   * instead.
    */
   async function runInPage(codes: string[]): Promise<PageRun> {
     const requests: unknown[] = [];
     const sandbox = createSandbox(requests);
     const ctx = vm.createContext(sandbox);
-    for (const [index, code] of codes.entries()) {
-      vm.runInContext(code, ctx, {
-        filename: index === 0
-          ? "test-runtime.js"
-          : `units/sample-${index}.js`,
-      });
-    }
+    vm.runInContext(mochaCode, ctx, { filename: "mocha.js" });
+    vm.runInContext(runtimeCode, ctx, { filename: "test-runtime.js" });
+    for (const [index, code] of codes.entries())
+      vm.runInContext(code, ctx, { filename: `units/sample-${index + 1}.js` });
 
     const outcome = await vm.runInContext(
       `new Promise((resolve) => {
@@ -246,6 +245,10 @@ describe("test runtime integrations", () => {
       ],
     });
     runtimeCode = runtime.outputFiles.map(file => file.text).join("\n");
+
+    // The official mocha browser build, loaded before the runtime as in
+    // `index.xhtml`.
+    mochaCode = await readFile(resolveVendorMochaPath(), "utf8");
 
     // The test units, exactly as `bundleTests()` builds them
     // (`zotero-plugin-scaffold/test` is redirected to the shim, so the bundles

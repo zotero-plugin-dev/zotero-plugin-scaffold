@@ -29,7 +29,10 @@
       __TEST_OPTIONS__;
     </script>
 
-    <!-- Test runtime: mocha and chai, rebuilt on every run -->
+    <!-- Mocha: the official browser build, vendored as-is -->
+    <script src="mocha.js"></script>
+
+    <!-- Test runtime: chai and the integrations, rebuilt on every run -->
     <script src="test-runtime.js"></script>
 
     <!-- Unit tests -->
