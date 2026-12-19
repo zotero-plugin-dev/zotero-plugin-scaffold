@@ -200,7 +200,7 @@ export class ZoteroRunner {
 
   private async startZoteroInstance() {
     // Build args
-    let args: string[] = ["--purgecaches", "no-remote"];
+    let args: string[] = ["--purgecaches", "-no-remote"];
     if (this.options.profile.path) {
       args.push("-profile", resolve(this.options.profile.path));
     }
