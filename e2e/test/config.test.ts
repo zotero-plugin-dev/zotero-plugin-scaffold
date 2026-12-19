@@ -1,7 +1,8 @@
 import type { Project } from "../helpers/project";
-import { outputJSON, pathExists, readJSON } from "fs-extra/esm";
+import { writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCli } from "../helpers/cli";
+import { pathExists, readJSON } from "../helpers/fs";
 import { createProject } from "../helpers/project";
 
 /** Line-ending agnostic: a CRLF checkout must not silently match nothing. */
@@ -85,10 +86,15 @@ describe("config: compatibility and overrides", () => {
     await project.write("zotero-plugin.config.ts", withoutPrefsPrefix(await project.read("zotero-plugin.config.ts")));
 
     const pkg = await readJSON(project.at("package.json"));
-    await outputJSON(project.at("package.json"), {
+    const data = {
       ...pkg,
       config: { prefsPrefix: "extensions.old-template" },
-    }, { spaces: 2 });
+    };
+    await writeFile(
+      project.at("package.json"),
+      `${JSON.stringify(data, null, 2)}\n`,
+      "utf-8",
+    );
 
     const result = await runCli("zobuild", [], { cwd: project.dir });
     expect(result.code).toBe(0);
@@ -100,10 +106,15 @@ describe("config: compatibility and overrides", () => {
     await project.write("zotero-plugin.config.ts", withoutPrefsPrefix(await project.read("zotero-plugin.config.ts")));
 
     const pkg = await readJSON(project.at("package.json"));
-    await outputJSON(project.at("package.json"), {
+    const data = {
       ...pkg,
       config: {},
-    }, { spaces: 2 });
+    };
+    await writeFile(
+      project.at("package.json"),
+      `${JSON.stringify(data, null, 2)}\n`,
+      "utf-8",
+    );
 
     const result = await runCli("zobuild", [], { cwd: project.dir });
     expect(result.code).toBe(0);

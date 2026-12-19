@@ -1,10 +1,9 @@
 import type { Buffer } from "node:buffer";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { closeSync, openSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { dateFormat, logger } from "@zotero-plugin/utils";
-import { ensureDirSync } from "fs-extra/esm";
 
 /**
  * ANSI escape sequences (e.g. `\x1b[31;40m`, `\x1b[0m`) that Zotero embeds
@@ -160,7 +159,7 @@ export function captureOutputToLogFiles(
   child: ChildProcessWithoutNullStreams,
   logDir: string,
 ): { outPath: string; errPath: string } {
-  ensureDirSync(logDir);
+  mkdirSync(logDir, { recursive: true });
   void cleanupOldLogs(logDir);
 
   const time = dateFormat("YYYYmmdd-HHMMSS", new Date());

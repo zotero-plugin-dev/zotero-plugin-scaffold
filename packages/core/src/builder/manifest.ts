@@ -1,7 +1,7 @@
 import type { BuilderContext, Manifest } from "../types.js";
-import { logger } from "@zotero-plugin/utils";
+import { existsSync } from "node:fs";
+import { logger, outputJSON, readJSON } from "@zotero-plugin/utils";
 import { toMerged } from "es-toolkit";
-import { outputJSON, pathExists, readJSON } from "fs-extra/esm";
 
 export default async function buildManifest(ctx: BuilderContext): Promise<void> {
   if (!ctx.config.build.makeManifest.enable)
@@ -11,10 +11,10 @@ export default async function buildManifest(ctx: BuilderContext): Promise<void> 
   const { version } = ctx;
 
   const manifestPath = `${dist}/addon/manifest.json`;
-  const manifestExists = await pathExists(manifestPath);
-  const userData = (manifestExists
-    ? await readJSON(manifestPath)
-    : {}) as Partial<Manifest>;
+  const manifestExists = existsSync(manifestPath);
+  const userData = manifestExists
+    ? await readJSON<Partial<Manifest>>(manifestPath)
+    : {};
 
   const template: Manifest = {
     ...(userData as Manifest),
@@ -32,7 +32,7 @@ export default async function buildManifest(ctx: BuilderContext): Promise<void> 
   const data: Manifest = toMerged(userData, template);
   logger.debug(`manifest: ${JSON.stringify(data, null, 2)}`);
 
-  outputJSON(manifestPath, data, { spaces: 2 });
+  await outputJSON(manifestPath, data);
 }
 
 // TODO: process i10n in manifest.json

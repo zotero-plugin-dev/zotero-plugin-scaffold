@@ -1,10 +1,11 @@
 import type { Project } from "../helpers/project";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import AdmZip from "adm-zip";
-import { outputFile, outputJSON, pathExists, readJSON } from "fs-extra/esm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCli } from "../helpers/cli";
 import { clearEvents, readEvents } from "../helpers/events";
+import { pathExists, readJSON } from "../helpers/fs";
 import { createProject } from "../helpers/project";
 import { updateSnapshotDir } from "../helpers/snapshot";
 
@@ -170,7 +171,7 @@ describe("build: repeated runs", () => {
 
   it("clears dist before building again", async () => {
     const stale = project.at("dist/addon/stale.txt");
-    await outputFile(stale, "stale");
+    await writeFile(stale, "stale");
     expect(await pathExists(stale)).toBe(true);
 
     await clearEvents(project.dir);
@@ -198,7 +199,11 @@ describe("build: repeated runs", () => {
   it("writes only update-beta.json for a prerelease version", async () => {
     const pkg = await readJSON(project.at("package.json"));
     const [major, minor, patch] = String(pkg.version).split(".");
-    await outputJSON(project.at("package.json"), { ...pkg, version: `${major}.${minor}.${patch}-beta.1` }, { spaces: 2 });
+    await writeFile(
+      project.at("package.json"),
+      `${JSON.stringify({ ...pkg, version: `${major}.${minor}.${patch}-beta.1` }, null, 2)}\n`,
+      "utf-8",
+    );
 
     const result = await runCli("zobuild", [], { cwd: project.dir });
     expect(result.code).toBe(0);

@@ -1,11 +1,10 @@
 import type { BaseNode, Message, MessageReference, Resource } from "@fluent/syntax";
 import type { FluentConfig } from "../types.js";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { styleText } from "node:util";
 import { parse, serialize, Transformer } from "@fluent/syntax";
-import { logger, toArray } from "@zotero-plugin/utils";
-import { move, outputFile } from "fs-extra/esm";
+import { logger, outputFile, toArray } from "@zotero-plugin/utils";
 import { glob } from "tinyglobby";
 
 export default async function buildLocale(
@@ -32,7 +31,7 @@ export default async function buildLocale(
 
       if (options.prefixLocaleFiles) {
         const newPath = `${dirname(path)}/${namespace}-${basename(path)}`;
-        await move(path, newPath);
+        await rename(path, newPath);
         logger.debug(`Renamed FTL: ${path} → ${newPath}`);
       }
     }));
@@ -65,7 +64,7 @@ export default async function buildLocale(
     const dtsContent = generateFluentDts([
       ...messageManager.getFTLMessages(),
     ]);
-    await outputFile(options.dts, dtsContent, "utf-8");
+    await outputFile(options.dts, dtsContent);
   }
 }
 

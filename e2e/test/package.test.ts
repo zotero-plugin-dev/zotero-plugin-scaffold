@@ -5,9 +5,9 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { pathExists, readJSON } from "fs-extra/esm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SCAFFOLD_PACKAGE_DIR } from "../helpers/cli";
+import { pathExists, readJSON } from "../helpers/fs";
 import { createProject } from "../helpers/project";
 
 /** What a user installs: the tarball and the `exports` it resolves. */
@@ -79,6 +79,7 @@ describe("package: exports", () => {
     try {
       await project.write("import-check.mjs", `
         import * as root from "zotero-plugin-scaffold";
+        import * as vendor from "zotero-plugin-scaffold/vendor";
         import { replaceInFile } from "zotero-plugin-scaffold/vendor";
 
         if (typeof root.defineConfig !== "function")
@@ -87,6 +88,8 @@ describe("package: exports", () => {
           throw new Error("root entry has no loadConfig");
         if (typeof replaceInFile !== "function")
           throw new Error("vendor entry has no replaceInFile");
+        if ("fse" in vendor)
+          throw new Error("vendor entry must not export fse");
 
         console.log("ok");
       `);

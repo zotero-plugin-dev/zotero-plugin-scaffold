@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import process from "node:process";
-import { outputFile, pathExists, remove } from "fs-extra/esm";
 import { glob } from "tinyglobby";
+import { pathExists } from "./fs";
 
 /** Normalizes only the parts a run varies, never a difference in behaviour. */
 const BUILD_TIME_RE = /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/g;
@@ -90,10 +90,12 @@ export async function updateSnapshotDir(
     return [];
 
   if (!exists || options.update || process.env.UPDATE_SNAPSHOTS === "1") {
-    await remove(snapshotDir);
+    await rm(snapshotDir, { recursive: true, force: true });
     for (const file of await listFiles(actualDir, options.ignore ?? [])) {
       const content = normalize(await readFile(join(actualDir, file), "utf-8"), options);
-      await outputFile(join(snapshotDir, file), content);
+      const target = join(snapshotDir, file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, "utf-8");
     }
 
     return [];

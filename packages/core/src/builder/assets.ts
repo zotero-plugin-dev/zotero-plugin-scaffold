@@ -1,5 +1,5 @@
+import { cp } from "node:fs/promises";
 import { logger, toArray } from "@zotero-plugin/utils";
-import { copy } from "fs-extra/esm";
 import { glob } from "tinyglobby";
 
 // We should ignore node_modules/ by default, glob this folder will be very slow
@@ -18,7 +18,7 @@ export default async function copyAssets(
 
   for (const file of paths) {
     const newPath = getNewPath(sourceArr, dist, file);
-    await copy(file, newPath);
+    await cp(file, newPath, { recursive: true });
     logger.debug(`Copy ${file} to ${newPath}`);
   }
 }

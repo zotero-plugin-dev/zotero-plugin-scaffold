@@ -1,8 +1,9 @@
 import type { Project } from "../helpers/project";
-import { outputFile, pathExists, readJSON } from "fs-extra/esm";
+import { writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCli } from "../helpers/cli";
 import { readEvents } from "../helpers/events";
+import { pathExists, readJSON } from "../helpers/fs";
 import { createProject } from "../helpers/project";
 
 /** The in-Zotero assertions live in `fixture/test/`; here we see the CLI only. */
@@ -118,7 +119,7 @@ describe("zotest: configuration", () => {
         ),
     );
 
-    await outputFile(
+    await writeFile(
       project.at("test/other.test.ts"),
       [
         "import { describe, expect, it } from \"zotero-plugin-scaffold/test\";",
@@ -130,6 +131,7 @@ describe("zotest: configuration", () => {
         "});",
         "",
       ].join("\n"),
+      "utf-8",
     );
   });
 

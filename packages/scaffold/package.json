@@ -70,13 +70,11 @@
     "c12": "catalog:",
     "commander": "catalog:",
     "es-toolkit": "catalog:",
-    "fs-extra": "catalog:",
     "hookable": "catalog:",
     "tiny-update-notifier": "catalog:"
   },
   "devDependencies": {
     "@commander-js/extra-typings": "catalog:dev",
-    "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev"
   }
 }

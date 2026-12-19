@@ -2,8 +2,7 @@ import type { Argument, Literal, Program, Statement } from "@swc-next/parser";
 import { readFile } from "node:fs/promises";
 import { generateSync } from "@swc-next/generator";
 import { parseSync } from "@swc-next/parser";
-import { logger } from "@zotero-plugin/utils";
-import { outputFile } from "fs-extra/esm";
+import { logger, outputFile } from "@zotero-plugin/utils";
 
 /** Parser options for prefs.js, which is a plain (non-module) script. */
 const PARSE_OPTIONS = {
@@ -151,7 +150,7 @@ export class PrefsManager {
 
   async write(path: string): Promise<void> {
     const content = this.render();
-    await outputFile(path, content, "utf-8");
+    await outputFile(path, content);
     logger.debug("The prefs.js has been modified.");
   }
 

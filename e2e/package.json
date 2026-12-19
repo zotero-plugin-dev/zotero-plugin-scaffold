@@ -12,10 +12,8 @@
     "zotero-plugin-scaffold": "workspace:*"
   },
   "devDependencies": {
-    "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev",
     "adm-zip": "catalog:",
-    "fs-extra": "catalog:",
     "tinyglobby": "catalog:"
   }
 }

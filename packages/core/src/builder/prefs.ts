@@ -1,12 +1,11 @@
 import type { Prefs } from "@zotero-plugin/zotero-runner";
 import type { PrefsConfig } from "../types.js";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { styleText } from "node:util";
-import { is32BitNumber, logger } from "@zotero-plugin/utils";
+import { is32BitNumber, logger, outputFile } from "@zotero-plugin/utils";
 import { PrefsManager } from "@zotero-plugin/zotero-runner";
-import { outputFile } from "fs-extra/esm";
 import { glob } from "tinyglobby";
 
 export default async function buildPrefs(dist: string, options: PrefsConfig): Promise<void> {
@@ -46,7 +45,7 @@ export default async function buildPrefs(dist: string, options: PrefsConfig): Pr
   // Generate prefs.d.ts
   if (dts) {
     const dtsContent = renderPluginPrefsDts(prefsWithoutPrefix);
-    await outputFile(dts, dtsContent, "utf-8");
+    await outputFile(dts, dtsContent);
   }
 
   // Generate prefixed prefs.js
@@ -85,7 +84,7 @@ export default async function buildPrefs(dist: string, options: PrefsConfig): Pr
           content = content.replace(matched, `preference="${prefixed}"`);
         }
       }
-      await outputFile(path, content, "utf-8");
+      await writeFile(path, content, "utf-8");
     }));
   }
 }

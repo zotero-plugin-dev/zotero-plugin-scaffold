@@ -1,9 +1,8 @@
 import type { ConfigTransform, ResolvedBaseConfig, TemplateData, UserPackageJson } from "@zotero-plugin/core";
 import type { Context, UserConfig } from "./types.js";
-import { dateFormat, logger, parseRepoUrl, template, toArray } from "@zotero-plugin/utils";
+import { dateFormat, logger, parseRepoUrl, readJSON, template, toArray } from "@zotero-plugin/utils";
 import { loadConfig as c12 } from "c12";
 import { deepFreeze, isPlainObject, kebabCase } from "es-toolkit";
-import { readJsonSync } from "fs-extra/esm";
 import { createHooks } from "hookable";
 import { defaults, transforms } from "./config.js";
 
@@ -32,9 +31,7 @@ export async function loadConfig(overrides?: UserConfig): Promise<Context> {
     logger.setLogLevel(config.logLevel);
 
   // Load user's package.json
-  const pkgUser = readJsonSync("package.json", {
-    encoding: "utf-8",
-  }) as UserPackageJson;
+  const pkgUser = await readJSON<UserPackageJson>("package.json");
   const { name, version } = pkgUser;
   const repoUrl = typeof pkgUser.repository === "string"
     ? pkgUser.repository
