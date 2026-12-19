@@ -63,7 +63,6 @@
     "chai": "catalog:",
     "esbuild": "catalog:",
     "fs-extra": "catalog:",
-    "mocha": "catalog:",
     "std-env": "catalog:",
     "tinyglobby": "catalog:",
     "xvfb-ts": "catalog:"
@@ -71,6 +70,7 @@
   "devDependencies": {
     "@types/fs-extra": "catalog:dev",
     "@types/node": "catalog:dev",
+    "mocha": "catalog:",
     "unplugin-raw": "catalog:dev"
   },
   "directories": {

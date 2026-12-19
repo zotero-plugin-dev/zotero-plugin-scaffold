@@ -1,13 +1,16 @@
 import type { Metafile } from "esbuild";
 import type { TestRuntimeOptions } from "./types.js";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateHtml, serializeTestOptions } from "./test-bundler-template/index.js";
-import { createNodeBuiltinStubPlugin, createTestApiPlugin, findImpactedTests, resolveRuntimeEntry } from "./test-bundler.js";
-import { FAKE_TIMERS_MARKER, VITEST_EXPECT_MARKER, VITEST_SPY_MARKER } from "./test-markers.js";
+import { createNodeBuiltinStubPlugin, createTestApiPlugin, findImpactedTests, resolveRuntimeEntry, resolveVendorMochaPath } from "./test-bundler.js";
+import { FAKE_TIMERS_MARKER, MOCHA_MARKER, VITEST_EXPECT_MARKER, VITEST_SPY_MARKER } from "./test-markers.js";
+
+const require = createRequire(import.meta.url);
 
 describe("findImpactedTests", () => {
   const mockMetafileOutputs = {
@@ -201,9 +204,11 @@ describe("sample", () => {
     });
 
     const text = result.outputFiles.map(file => file.text).join("\n");
-    // The runtime is the one place that does contain the libraries...
-    expect(text).toContain("Mocha");
-    // ...including `@vitest/expect`, see `VITEST_EXPECT_MARKER`.
+    // The runtime does not inline mocha any more: the test page loads the
+    // vendored browser build as a separate script.
+    expect(text).not.toContain(MOCHA_MARKER);
+    // The other test libraries are still bundled here, including
+    // `@vitest/expect`, see `VITEST_EXPECT_MARKER`.
     expect(text).toContain(VITEST_EXPECT_MARKER);
     // ...`@vitest/spy`, see `VITEST_SPY_MARKER`...
     expect(text).toContain(VITEST_SPY_MARKER);
@@ -224,7 +229,7 @@ describe("generateHtml", () => {
     exitOnFinish: true,
   };
 
-  it("loads the prebuilt runtime and the units only", () => {
+  it("loads the vendored mocha, the prebuilt runtime and the units only", () => {
     const html = generateHtml(options, ["units/a.spec.js", "units/b.spec.js"]);
     const sources = [
       ...html.matchAll(/<script\b[^>]+\bsrc="([^"]+)"/g),
@@ -232,11 +237,11 @@ describe("generateHtml", () => {
 
     expect(sources).toEqual([
       "chrome://zotero/content/include.js",
+      "mocha.js",
       "test-runtime.js",
       "units/a.spec.js",
       "units/b.spec.js",
     ]);
-    expect(html).not.toContain("mocha.js");
     expect(html).not.toContain("chai.js");
   });
 
@@ -249,6 +254,8 @@ describe("generateHtml", () => {
     // The options are injected before the runtime is loaded, otherwise the
     // runtime would fall back to its defaults.
     expect(html.indexOf("__TEST_OPTIONS__ =")).toBeLessThan(html.indexOf("test-runtime.js"));
+    // Mocha must attach its globals before the runtime calls `mocha.setup()`.
+    expect(html.indexOf("mocha.js")).toBeLessThan(html.indexOf("test-runtime.js"));
   });
 
   it("escapes characters that would break the XHTML parse", () => {
@@ -259,5 +266,34 @@ describe("generateHtml", () => {
     expect(injected).not.toContain("<");
     expect(injected).toContain("\\u003c");
     expect(injected).toContain("\\u0026");
+  });
+});
+
+describe("vendored mocha", () => {
+  function builtVendorPath(): string | undefined {
+    try {
+      const vendorPath = resolveVendorMochaPath();
+      // Without a build the resolver falls back to the devDependency itself,
+      // so there is no vendored copy to guard.
+      if (vendorPath === require.resolve("mocha/mocha.js"))
+        return undefined;
+      return vendorPath;
+    }
+    catch {
+      return undefined;
+    }
+  }
+
+  it.skipIf(builtVendorPath() === undefined)("matches the mocha devDependency byte for byte", async () => {
+    const vendorPath = builtVendorPath();
+    if (vendorPath === undefined)
+      return;
+    const devDepPath = require.resolve("mocha/mocha.js");
+    const [vendored, devDep] = await Promise.all([
+      readFile(vendorPath),
+      readFile(devDepPath),
+    ]);
+
+    expect(vendored.equals(devDep)).toBe(true);
   });
 });

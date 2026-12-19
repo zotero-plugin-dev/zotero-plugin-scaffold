@@ -28,3 +28,10 @@ export const VITEST_SPY_MARKER: string = "MOCK_FINALIZER";
  * running under Node's `timers` modules. Nothing a test writes contains it.
  */
 export const FAKE_TIMERS_MARKER: string = "timersPromisesModuleMethods";
+
+/**
+ * A method definition of mocha's internal `Mocha` class, which only the library
+ * itself contains. `Mocha.reporters.Base` in the runtime is a global read, not
+ * a definition.
+ */
+export const MOCHA_MARKER: string = "Mocha.prototype.run";

@@ -569,9 +569,6 @@ importers:
       fs-extra:
         specifier: 'catalog:'
         version: 11.4.1
-      mocha:
-        specifier: 'catalog:'
-        version: 12.0.3
       std-env:
         specifier: 'catalog:'
         version: 4.3.0
@@ -588,6 +585,9 @@ importers:
       '@types/node':
         specifier: catalog:dev
         version: 26.6.12
+      mocha:
+        specifier: 'catalog:'
+        version: 12.0.3
       unplugin-raw:
         specifier: catalog:dev
         version: 0.8.0(esbuild@0.28.2)(rolldown@1.5.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))

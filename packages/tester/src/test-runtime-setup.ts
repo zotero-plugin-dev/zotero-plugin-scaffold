@@ -1,9 +1,11 @@
 /**
  * The prebuilt test runtime: bundled by `buildTestRuntime()` into
- * `content/test-runtime.js` and loaded before the test units
- * (`include.js → __TEST_OPTIONS__ → test-runtime.js → units/*.js → mocha.run()`).
+ * `content/test-runtime.js` and loaded after `content/mocha.js`, before the
+ * test units (`include.js → __TEST_OPTIONS__ → mocha.js → test-runtime.js →
+ * units/*.js → mocha.run()`).
  *
- * It owns the *only* mocha/chai code in the Zotero profile: test bundles import
+ * It owns the *only* chai code in the Zotero profile; mocha comes from the
+ * separately vendored official browser build, and test bundles import
  * `zotero-plugin-scaffold/test`, which the bundler redirects to the shim.
  * `window.__TEST_OPTIONS__` is written by `index.xhtml` itself, see `generateHtml()`.
  *
@@ -16,11 +18,6 @@ import * as chai from "chai";
 import { createAssertionStateChecks, createExpect } from "./integrations/expect.js";
 import { createZoSpy } from "./integrations/zo-spy.js";
 import { createZoTimers } from "./integrations/zo-timers.js";
-// Side-effect import of the official browser build of mocha: it attaches
-// `window.mocha` / `window.Mocha` by itself. A bare `import "mocha"` would go
-// through `browser-entry.js`, which pulls Node's `stream` / `util` in and
-// cannot be bundled for the browser.
-import "mocha/mocha.js";
 
 const DEFAULT_TIMEOUT = 10000;
 
@@ -33,10 +30,11 @@ const options: TestRuntimeOptions = window.__TEST_OPTIONS__ ?? {
 
 /**
  * Instance uniqueness: the `setup()` below and the trailing `mocha.run()` of
- * `index.xhtml` must operate the very same instance that `mocha/mocha.js`
- * attached to the global. Never do `window.mocha = new Mocha()` — a fresh
- * instance has not been set up with an interface, so the suites registered by
- * the test units would never be collected and `mocha.run()` would run nothing.
+ * `index.xhtml` must operate the very same instance that the vendored
+ * `mocha.js` attached to the global. Never do `window.mocha = new Mocha()` — a
+ * fresh instance has not been set up with an interface, so the suites
+ * registered by the test units would never be collected and `mocha.run()`
+ * would run nothing.
  */
 mocha.setup({
   ui: "bdd",

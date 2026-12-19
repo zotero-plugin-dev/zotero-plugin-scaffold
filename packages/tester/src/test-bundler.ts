@@ -1,6 +1,8 @@
 import type { BuildContext, BuildResult, Plugin } from "esbuild";
 import type { TestContext, TestRuntimeOptions } from "./types.js";
 import { existsSync } from "node:fs";
+import { copyFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { logger } from "@zotero-plugin/utils";
@@ -72,6 +74,28 @@ export function resolveRuntimeEntry(): string {
 }
 
 /**
+ * The absolute path of the vendored mocha browser build.
+ *
+ * In a built or published package it sits next to the compiled module at
+ * `dist/vendor/mocha.js`. When the bundler runs from the TypeScript sources
+ * before a build, fall back to the devDependency's copy.
+ */
+export function resolveVendorMochaPath(): string {
+  const vendored = fileURLToPath(new URL("../dist/vendor/mocha.js", import.meta.url));
+  if (existsSync(vendored))
+    return vendored;
+
+  try {
+    return createRequire(import.meta.url).resolve("mocha/mocha.js");
+  }
+  catch {
+    // mocha is not installed either.
+  }
+
+  throw new Error("vendored mocha.js not found; run pnpm build");
+}
+
+/**
  * Whether a bare import specifier belongs to the test API and must therefore be
  * redirected to the shim.
  */
@@ -83,14 +107,14 @@ export function isTestApiSpecifier(id: string): boolean {
  * Redirect the test library specifiers to the shim.
  *
  * The shim only reads the globals the prebuilt test runtime installed, so the
- * test bundles stay free of mocha/chai code (~230KB less, and — more
+ * test bundles stay free of mocha/chai code (much smaller, and — more
  * importantly — no second, un-set-up copy of mocha whose suites would never
  * be run).
  *
- * `alias` cannot express this: it is prefix concatenation
- * (`mocha` → `<shim>/mocha.js` for `import "mocha/mocha.js"`), and the
- * dynamically generated shims of future integrations need virtual modules,
- * which only `onLoad` can provide.
+ * `alias` cannot express this: it is prefix concatenation, so mapping
+ * `zotero-plugin-scaffold` would rewrite `zotero-plugin-scaffold/test` to
+ * `<shim>/test` rather than the shim file; and the dynamically generated shims
+ * of future integrations need virtual modules, which only `onLoad` can provide.
  */
 export function createTestApiPlugin(): Plugin {
   const shimPath = resolveShimPath();
@@ -208,8 +232,11 @@ export class TestBundler {
     });
     await outputFile(`${TESTER_PLUGIN_DIR}/bootstrap.js`, bootstrap);
 
-    // test runtime (mocha + chai)
+    // test runtime (chai + integrations)
     await this.buildTestRuntime();
+
+    // vendor the official mocha browser build as a separate script
+    await copyFile(resolveVendorMochaPath(), `${TESTER_PLUGIN_DIR}/content/mocha.js`);
 
     // bundle tests
     await this.bundleTests();

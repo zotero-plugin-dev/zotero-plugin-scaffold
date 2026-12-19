@@ -1,5 +1,11 @@
+import { copyFile, mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "tsdown";
 import Raw from "unplugin-raw/rolldown";
+
+const require = createRequire(import.meta.url);
 
 export default defineConfig({
   entry: [
@@ -18,11 +24,18 @@ export default defineConfig({
     // `dependencies` stay external in the published dist: the test libraries
     // must never be inlined into the tester bundle.
     neverBundle: [
-      /^mocha(\/|$)/,
       /^chai(\/|$)/,
       /^@vitest\/expect(\/|$)/,
       /^@vitest\/spy(\/|$)/,
       /^@sinonjs\/fake-timers(\/|$)/,
     ],
+  },
+  async onSuccess() {
+    // Vendor the official browser build of mocha verbatim: the test page loads
+    // it as a separate script, so its stack traces map 1:1 to upstream.
+    const source = require.resolve("mocha/mocha.js");
+    const target = fileURLToPath(new URL("./dist/vendor/mocha.js", import.meta.url));
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(source, target);
   },
 });
