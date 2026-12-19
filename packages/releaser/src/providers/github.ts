@@ -1,9 +1,8 @@
 import type { Logger } from "@zotero-plugin/utils";
 import type { ReleaseContext, ReleaseProvider } from "../types.js";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import process from "node:process";
-import { Octokit } from "@octokit/rest";
 import { getMimeTypeByFileName } from "@zotero-plugin/utils";
 import { glob, globSync } from "tinyglobby";
 import { isEnabled } from "../config.js";
@@ -15,6 +14,7 @@ interface GitHubRelease {
   id: number;
   draft: boolean;
   immutable?: boolean;
+  tag_name?: string;
 }
 
 interface GitHubReleaseAsset {
@@ -22,11 +22,31 @@ interface GitHubReleaseAsset {
   name: string;
 }
 
+interface CreateReleaseOptions {
+  tag_name: string;
+  name: string;
+  body: string;
+  prerelease: boolean;
+}
+
+class GitHubApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "GitHubApiError";
+    this.status = status;
+  }
+}
+
 export class GitHub {
-  client: Octokit;
+  private readonly token: string;
 
   constructor(protected ctx: ReleaseContext) {
-    this.client = this.getClient();
+    const token = process.env.GITHUB_TOKEN;
+    if (!token)
+      throw new Error("No GITHUB_TOKEN.");
+    this.token = token;
   }
 
   get logger(): Logger {
@@ -34,20 +54,15 @@ export class GitHub {
   }
 
   async run(): Promise<void> {
-    this.checkFiles();
+    const { dist } = this.ctx.config;
+    if (globSync(`${dist}/*.xpi`).length === 0)
+      throw new Error("No xpi file found, are you sure you have run build?");
 
     this.logger.info("Uploading XPI to GitHub...");
     await this.uploadXPI();
 
     this.logger.info("Refreshing update manifest...");
     await this.refreshUpdateManifest();
-  }
-
-  checkFiles(): void {
-    const { dist } = this.ctx.config;
-
-    if (globSync(`${dist}/*.xpi`).length === 0)
-      throw new Error("No xpi file found, are you sure you have run build?");
   }
 
   /**
@@ -88,17 +103,12 @@ export class GitHub {
     if (!release) {
       this.logger.debug(`Creating draft release "${tag}"...`);
       release = await this.createRelease({
-        ...this.remote,
         tag_name: tag,
         name: `Release v${version}`,
-        body: await this.getChangelog(),
-        draft: true,
+        body: this.ctx.config.release.github.releaseNote(this.ctx),
         prerelease: version.includes("-"),
       });
     }
-
-    if (!release)
-      throw new Error("Create release failed!");
 
     await this.replaceAsset(release.id, assetPath);
 
@@ -108,27 +118,27 @@ export class GitHub {
         prerelease: version.includes("-"),
         makeLatest: true,
       });
-      if (published?.immutable)
+      if (published.immutable)
         this.logger.debug(`Release "${tag}" is immutable and covered by a release attestation.`);
     }
   }
 
   async getReleaseByTag(tag: string): Promise<GitHubRelease | undefined> {
-    return await this.client.rest.repos
-      .getReleaseByTag({
-        ...this.remote,
-        tag,
-      })
-      .catch((e) => {
-        this.logger.debug(`Release with tag ${tag} not found. ${e}`);
+    try {
+      const release = await this.request<GitHubRelease>(
+        "GET",
+        `/releases/tags/${encodeURIComponent(tag)}`,
+      );
+      this.logger.debug(`Found release with tag "${tag}", id=${release.id}, immutable=${release.immutable}.`);
+      return release;
+    }
+    catch (error) {
+      if (error instanceof GitHubApiError && error.status === 404) {
+        this.logger.debug(`Release with tag "${tag}" not found.`);
         return undefined;
-      })
-      .then((res) => {
-        if (res && res.status === 200) {
-          this.logger.debug(`Found release with tag "${tag}", id=${res.data.id}, immutable=${res.data.immutable}.`);
-          return res.data;
-        }
-      });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -142,12 +152,9 @@ export class GitHub {
     if (published)
       return published;
 
-    const releases = await this.client.paginate(
-      this.client.rest.repos.listReleases,
-      {
-        ...this.remote,
-        per_page: 100,
-      },
+    const releases = await this.request<GitHubRelease[]>(
+      "GET",
+      "/releases?per_page=100",
     );
 
     const draft = releases.find(release => release.draft && release.tag_name === tag);
@@ -157,23 +164,14 @@ export class GitHub {
     return draft;
   }
 
-  async createRelease(
-    options: Parameters<Octokit["rest"]["repos"]["createRelease"]>[0],
-  ): Promise<GitHubRelease | undefined> {
+  async createRelease(options: CreateReleaseOptions): Promise<GitHubRelease> {
     this.logger.debug("Creating release...");
     this.logger.debug(options);
-    return await this.client.rest.repos
-      .createRelease(options)
-      .catch((e) => {
-        this.logger.error(e);
-        throw new Error("Create release failed.");
-      })
-      .then((res) => {
-        if (res.status === 201) {
-          this.logger.debug(`Create release "${res.data.tag_name}" success, id: ${res.data.id}.`);
-          return res.data;
-        }
-      });
+    const release = await this.request<GitHubRelease>("POST", "/releases", {
+      json: { ...options, draft: true },
+    });
+    this.logger.debug(`Create release "${release.tag_name}" success, id: ${release.id}.`);
+    return release;
   }
 
   /**
@@ -185,34 +183,27 @@ export class GitHub {
   async publishRelease(
     releaseID: number,
     options: { prerelease: boolean; makeLatest?: boolean },
-  ): Promise<GitHubRelease | undefined> {
+  ): Promise<GitHubRelease> {
     const { prerelease, makeLatest = false } = options;
     this.logger.debug(`Publishing release ${releaseID} (prerelease=${prerelease}, makeLatest=${makeLatest})...`);
-    return await this.client.rest.repos
-      .updateRelease({
-        ...this.remote,
-        release_id: releaseID,
+    const release = await this.request<GitHubRelease>("PATCH", `/releases/${releaseID}`, {
+      json: {
         draft: false,
         prerelease,
         // Drafts and prereleases cannot be marked as the latest release.
         ...(makeLatest && !prerelease
           ? { make_latest: "true" }
           : {}),
-      })
-      .then((res) => {
-        this.logger.debug(`Publish release ${releaseID} success, immutable=${res.data.immutable}.`);
-        return res.data;
-      });
+      },
+    });
+    this.logger.debug(`Publish release ${releaseID} success, immutable=${release.immutable}.`);
+    return release;
   }
 
   async listAssets(releaseID: number): Promise<GitHubReleaseAsset[]> {
-    return await this.client.paginate(
-      this.client.rest.repos.listReleaseAssets,
-      {
-        ...this.remote,
-        release_id: releaseID,
-        per_page: 100,
-      },
+    return await this.request<GitHubReleaseAsset[]>(
+      "GET",
+      `/releases/${releaseID}/assets?per_page=100`,
     );
   }
 
@@ -226,10 +217,7 @@ export class GitHub {
 
     if (existing) {
       this.logger.debug(`Deleting existed asset "${assetName}" (id: ${existing.id}) in release ${releaseID}...`);
-      await this.client.rest.repos.deleteReleaseAsset({
-        ...this.remote,
-        asset_id: existing.id,
-      });
+      await this.request<void>("DELETE", `/releases/assets/${existing.id}`);
     }
 
     await this.uploadAsset(releaseID, assetPath);
@@ -238,26 +226,24 @@ export class GitHub {
   async uploadAsset(releaseID: number, asset: string): Promise<{ id: number }> {
     const assetName = basename(asset);
     this.logger.debug(`Uploading ${assetName} to release ${releaseID}`);
-    return await this.client.rest.repos
-      .uploadReleaseAsset({
-        ...this.remote,
-        release_id: releaseID,
-        data: await readFile(asset) as unknown as string,
-        headers: {
-          "content-type": getMimeTypeByFileName(asset) || "application/octet-stream",
-          "content-length": (await stat(asset)).size,
+    const { owner, repo } = this.remote;
+    try {
+      const uploaded = await this.request<GitHubReleaseAsset>(
+        "POST",
+        `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseID}/assets?name=${encodeURIComponent(assetName)}`,
+        {
+          headers: { "content-type": getMimeTypeByFileName(asset) || "application/octet-stream" },
+          body: await readFile(asset),
         },
-        name: assetName,
-      })
-      .catch((error) => {
-        if (isImmutableReleaseError(error))
-          this.logImmutableHint();
-        throw error;
-      })
-      .then((res) => {
-        this.logger.debug(`Upload "${res.data.name}" success, assetId: ${res.data.id}`);
-        return res.data;
-      });
+      );
+      this.logger.debug(`Upload "${uploaded.name}" success, assetId: ${uploaded.id}`);
+      return uploaded;
+    }
+    catch (error) {
+      if (error instanceof GitHubApiError && error.status === 422 && error.message.includes("immutable release"))
+        this.logImmutableHint();
+      throw error;
+    }
   }
 
   async refreshUpdateManifest(): Promise<void> {
@@ -278,23 +264,18 @@ export class GitHub {
     // are uploaded, so that a failed upload does not leave an empty release.
     if (!release || release.draft) {
       const draft = release ?? await this.createRelease({
-        ...this.remote,
         tag_name: updater,
         name: "Release Manifest",
         body: this.manifestBody,
-        draft: true,
         prerelease: true,
       });
-
-      if (!draft)
-        throw new Error("Create the release for update.json failed.");
 
       for (const manifest of manifests)
         await this.replaceAsset(draft.id, join(dist, manifest));
 
       const published = await this.publishRelease(draft.id, { prerelease: true });
 
-      if (published?.immutable) {
+      if (published.immutable) {
         this.logger.warn(
           `The release "${updater}" was published as an immutable release, so \`update.json\` cannot be updated in it by the next release. `
           + `Create this release while immutable releases are disabled, then enable immutability.`,
@@ -320,41 +301,57 @@ export class GitHub {
         continue;
 
       this.logger.debug(`Delete existed asset ${manifest} in release ${updater}`);
-      await this.client.rest.repos.deleteReleaseAsset({
-        ...this.remote,
-        asset_id: existedAsset.id,
-      });
+      await this.request<void>("DELETE", `/releases/assets/${existedAsset.id}`);
     }
 
     for (const manifest of manifests)
       await this.uploadAsset(release.id, join(dist, manifest));
 
-    await this.client.rest.repos.updateRelease({
-      ...this.remote,
-      release_id: release.id,
-      name: "Release Manifest",
-      body: this.manifestBody,
-      prerelease: true,
-      make_latest: "false",
+    await this.request<GitHubRelease>("PATCH", `/releases/${release.id}`, {
+      json: {
+        name: "Release Manifest",
+        body: this.manifestBody,
+        prerelease: true,
+        make_latest: "false",
+      },
     });
   }
 
-  async getChangelog(): Promise<string> {
-    const { release } = this.ctx.config;
-    const { github } = release;
-    const { releaseNote } = github;
-    return releaseNote(this.ctx);
-  }
+  private async request<T>(
+    method: "GET" | "POST" | "PATCH" | "DELETE",
+    urlOrPath: string,
+    { json, body: initBody, headers: initHeaders }: { json?: unknown; body?: BodyInit; headers?: HeadersInit } = {},
+  ): Promise<T> {
+    const url = urlOrPath.startsWith("http")
+      ? urlOrPath
+      : `https://api.github.com/repos/${this.remote.owner}/${this.remote.repo}${urlOrPath}`;
+    const headers = new Headers(initHeaders);
+    headers.set("Authorization", `Bearer ${this.token}`);
+    headers.set("Accept", "application/vnd.github+json");
+    headers.set("X-GitHub-Api-Version", "2022-11-28");
+    headers.set("User-Agent", "zotero-plugin-scaffold");
 
-  getClient(): Octokit {
-    if (!process.env.GITHUB_TOKEN)
-      throw new Error("No GITHUB_TOKEN.");
-    const client = new Octokit({
-      auth: process.env.GITHUB_TOKEN,
-      userAgent: "zotero-plugin-scaffold",
-    });
+    let body = initBody;
+    if (json !== undefined) {
+      headers.set("Content-Type", "application/json");
+      body = JSON.stringify(json);
+    }
 
-    return client;
+    const response = await fetch(url, { method, headers, body });
+
+    if (!response.ok) {
+      const error = await response.json()
+        .catch(() => undefined) as { message?: string } | undefined;
+      throw new GitHubApiError(
+        error?.message ?? `GitHub API request failed with status ${response.status}`,
+        response.status,
+      );
+    }
+
+    if (response.status === 204)
+      return undefined as T;
+
+    return await response.json() as T;
   }
 
   get remote(): {
@@ -400,19 +397,6 @@ export class GitHub {
       ].join("\n"),
     );
   }
-}
-
-/**
- * Whether the error was raised because the release is immutable.
- */
-function isImmutableReleaseError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null)
-    return false;
-
-  const { message, status } = error as { message?: unknown; status?: unknown };
-  return status === 422
-    && typeof message === "string"
-    && message.includes("immutable release");
 }
 
 export const githubProvider: ReleaseProvider = {

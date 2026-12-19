@@ -40,7 +40,6 @@
     "node": ">=22.8.0"
   },
   "dependencies": {
-    "@octokit/rest": "catalog:",
     "@zotero-plugin/core": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
     "bumpp": "catalog:",
