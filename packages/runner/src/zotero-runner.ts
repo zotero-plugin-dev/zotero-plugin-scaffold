@@ -1,18 +1,16 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ZoteroBinaryInfo } from "./zotero/binary-locator.js";
-import { Buffer } from "node:buffer";
-import { execSync, spawn } from "node:child_process";
-import { closeSync, openSync, writeSync } from "node:fs";
-import { readdir, stat, unlink } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { dateFormat, logger } from "@zotero-plugin/utils";
-import { ensureDir, ensureDirSync, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
-import { isLinux, isMacOS, isWindows } from "std-env";
+import { logger } from "@zotero-plugin/utils";
+import { ensureDir, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
+import { isWindows } from "std-env";
 import { PrefsManager } from "./prefs-manager.js";
-import { findZoteroBinary, validate, zoteroBinaryCandidates } from "./zotero/binary-locator.js";
-import { ANSI_ESCAPE_RE, createMessageNormalizer } from "./zotero/log-normalizer.js";
+import { findZoteroBinary, validate, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
+import { captureOutputToLogFiles } from "./zotero/log.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
+import { isPidAlive, isZoteroRunningByProfile, killZoteroByProfile, runKillCommand } from "./zotero/process-control.js";
 import { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
 
 /** An entry of Zotero's extensions.json (the fields this runner touches). */
@@ -28,7 +26,7 @@ export interface ZoteroRunnerOptions {
   plugins?: PluginsOptions;
 }
 
-interface ProfileOptions {
+export interface ProfileOptions {
   /** The Zotero profile directory. */
   path?: string;
   /** The Zotero data directory. When omitted, `--dataDir` is not passed. */
@@ -38,7 +36,7 @@ interface ProfileOptions {
   customPrefs?: Record<string, string | number | boolean>;
 }
 
-interface BinaryOptions {
+export interface BinaryOptions {
   /** An absolute path taken as is. When omitted, the installed Zotero is detected. */
   path?: string;
   /** Detection still happens when no `path` is given. Defaults to true. */
@@ -64,12 +62,12 @@ interface BinaryOptions {
   debugLogDir?: string;
 }
 
-interface PluginsOptions {
+export interface PluginsOptions {
   asProxy?: boolean;
   list: PluginInfo[];
 }
 
-interface PluginInfo {
+export interface PluginInfo {
   id: string;
   sourceDir: string;
 }
@@ -245,32 +243,7 @@ export class ZoteroRunner {
 
     if (this.options.binary.debugLog) {
       const logDir = resolve(this.options.binary.debugLogDir);
-      ensureDirSync(logDir);
-      void cleanupOldLogs(logDir);
-
-      const time = dateFormat("YYYYmmdd-HHMMSS", new Date());
-      const outPath = join(logDir, `zotero-${time}.log`);
-      const errPath = join(logDir, `zotero-${time}-stderr.log`);
-      const outFd = openSync(outPath, "a");
-      const errFd = openSync(errPath, "a");
-
-      logger.info(`Zotero output logs: ${outPath} / ${errPath}`);
-
-      const stdoutNormalizer = createMessageNormalizer(line => writeSync(outFd, `${line}\n`));
-      const stderrDecoder = new TextDecoder("utf-8");
-      this.process.stdout?.on("data", data => stdoutNormalizer.push(data));
-      this.process.stderr?.on("data", (data) => {
-        const text = stderrDecoder.decode(data, { stream: true }).replace(ANSI_ESCAPE_RE, "");
-        writeSync(errFd, text);
-      });
-      this.process.on("close", () => {
-        stdoutNormalizer.flush();
-        const stderrTail = stderrDecoder.decode();
-        if (stderrTail)
-          writeSync(errFd, stderrTail.replace(ANSI_ESCAPE_RE, ""));
-        closeSync(outFd);
-        closeSync(errFd);
-      });
+      captureOutputToLogFiles(this.process, logDir);
     }
     else {
       // Always consume stdout/stderr (even when logging is off) to avoid
@@ -412,6 +385,7 @@ export class ZoteroRunner {
    * instances of parallel projects.
    */
   public exit(): void {
+    this.remoteFirefox.disconnect();
     this.process?.kill();
     // Nothing left on this profile means Zotero is done, so the force kills
     // below would only report a failure.
@@ -423,147 +397,13 @@ export class ZoteroRunner {
     const pid = this.process?.pid;
     if (pid && isPidAlive(pid)) {
       try {
-        if (process.env.ZOTERO_PLUGIN_KILL_COMMAND) {
-          execSync(process.env.ZOTERO_PLUGIN_KILL_COMMAND);
-        }
-        else if (isWindows) {
-          execSync(`taskkill /f /pid ${pid}`);
-        }
-        else if (isMacOS || isLinux) {
-          execSync(`kill -9 ${pid}`);
-        }
-        else {
-          logger.error("No commands found for this operating system.");
-        }
+        runKillCommand(() => isWindows
+          ? `taskkill /f /pid ${pid}`
+          : `kill -9 ${pid}`);
       }
       catch {
         logger.fail("Kill Zotero failed.");
       }
     }
   }
-}
-
-/** The only "not found" text in the project. The search list is what makes it actionable. */
-function zoteroNotFoundMessage(searched: string[]): string {
-  return [
-    "Zotero binary not found.",
-    "Looked in:",
-    ...searched.map(candidate => `  - ${candidate}`),
-    "Set ZOTERO_PLUGIN_ZOTERO_BIN_PATH to point at your Zotero executable.",
-  ].join("\n");
-}
-
-/** True while the OS still reports the given PID. */
-function isPidAlive(pid: number): boolean {
-  try {
-    if (isWindows) {
-      const out = execSync(`tasklist /fi "PID eq ${pid}" /nh`, { encoding: "utf8" });
-      return out.includes(String(pid));
-    }
-    execSync(`kill -0 ${pid}`);
-    return true;
-  }
-  catch {
-    return false;
-  }
-}
-
-/** Escape a literal string for use inside an ERE (pgrep -f pattern). */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * True if a Zotero process whose command line references the profile path is
- * still running.
- */
-export function isZoteroRunningByProfile(profilePath: string): boolean {
-  try {
-    if (isWindows) {
-      const escaped = profilePath.replaceAll("'", "''");
-      const script = `$ProgressPreference = 'SilentlyContinue'; `
-        + `[bool](Get-CimInstance Win32_Process -Filter "Name='zotero.exe'" `
-        + `| Where-Object { $_.CommandLine -like '*${escaped}*' })`;
-      const encoded = Buffer.from(script, "utf16le").toString("base64");
-      const out = execSync(`powershell -NoProfile -EncodedCommand ${encoded}`, { encoding: "utf8" });
-      return out.trim().endsWith("True");
-    }
-    execSync(`pgrep -f "(^|/)zotero[^/[:space:]]*([[:space:]]|$).*${escapeRegExp(profilePath)}"`, { stdio: "ignore" });
-    return true;
-  }
-  catch {
-    return false;
-  }
-}
-
-/**
- * Kills every Zotero process whose command line references the profile path.
- */
-export function killZoteroByProfile(profilePath: string): void {
-  try {
-    if (process.env.ZOTERO_PLUGIN_KILL_COMMAND) {
-      execSync(process.env.ZOTERO_PLUGIN_KILL_COMMAND);
-    }
-    else if (isWindows) {
-      // -EncodedCommand (UTF-16LE base64) avoids the nested-quote mangling
-      // that execSync → cmd.exe would inflict on a plain -Command string.
-      const escaped = profilePath.replaceAll("'", "''");
-      // Plain string segments (NOT one template literal): eslint --fix once
-      // re-flowed a comment inside `${ ... }` into a unary-plus template
-      // (`` ${+`...`} ``), which evaluated to NaN and broke the script —
-      // the error was swallowed and Zotero survived shutdown.
-      const script = [
-        "$ProgressPreference = 'SilentlyContinue'; ",
-        "$all = Get-CimInstance Win32_Process -Filter \"Name='zotero.exe'\"; ",
-        "$ids = @{}; ",
-        "$all | ForEach-Object { $ids[$_.ProcessId] = $true }; ",
-        // kill the profile's main process with its whole tree, plus
-        // orphaned content processes whose main process is already gone
-        // (their command line has no profile path, so the filter above
-        // cannot see them — they hold profile locks and break the next boot)
-        `$all | Where-Object { $_.CommandLine -like '*${escaped}*' } `,
-        "| ForEach-Object { taskkill /f /t /pid $_.ProcessId 2>$null | Out-Null }; ",
-        "$all | Where-Object { $_.CommandLine -like '*-contentproc*' -and -not $ids[$_.ParentProcessId] } ",
-        "| ForEach-Object { taskkill /f /pid $_.ProcessId 2>$null | Out-Null };",
-      ].join("");
-      const encoded = Buffer.from(script, "utf16le").toString("base64");
-      execSync(`powershell -NoProfile -EncodedCommand ${encoded}`);
-    }
-    else if (isMacOS || isLinux) {
-      execSync(`pkill -9 -f "${profilePath}"`);
-      // Linux: content processes share the profile path in /proc cmdline
-      // (unlike Windows), so pkill -f already covers them.
-    }
-  }
-  catch {
-    // no matching process (already dead) — not an error
-  }
-}
-
-/**
- * Remove Zotero log files (matching `zotero-*.log`) in `dir` that are
- * older than 7 days (fixed, not configurable). Only files matching the
- * runner's naming scheme are touched; missing directories and vanished files
- * are ignored.
- */
-export async function cleanupOldLogs(dir: string): Promise<void> {
-  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  }
-  catch {
-    return;
-  }
-  await Promise.all(names
-    .filter(name => name.startsWith("zotero-") && name.endsWith(".log"))
-    .map(async (name) => {
-      try {
-        if ((await stat(join(dir, name))).mtimeMs < cutoff)
-          await unlink(join(dir, name));
-      }
-      catch {
-        // The file may be gone by now (removed concurrently)
-      }
-    }));
 }

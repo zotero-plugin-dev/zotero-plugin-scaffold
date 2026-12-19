@@ -204,3 +204,13 @@ function canonical(binaryPath: string): string {
     return binaryPath;
   }
 }
+
+/** The only "not found" text in the project. The search list is what makes it actionable. */
+export function zoteroNotFoundMessage(searched: string[]): string {
+  return [
+    "Zotero binary not found.",
+    "Looked in:",
+    ...searched.map(candidate => `  - ${candidate}`),
+    "Set ZOTERO_PLUGIN_ZOTERO_BIN_PATH to point at your Zotero executable.",
+  ].join("\n");
+}
