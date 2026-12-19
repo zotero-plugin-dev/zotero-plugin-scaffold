@@ -80,7 +80,6 @@ function fileAt(existing: string, mode = 0o100644): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  delete process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH;
   process.env.ProgramFiles = String.raw`C:\Program Files`;
   process.env["ProgramFiles(x86)"] = String.raw`C:\Program Files (x86)`;
   process.env.LOCALAPPDATA = String.raw`C:\Users\tester\AppData\Local`;
@@ -188,19 +187,6 @@ describe.runIf(isWindows)("windows candidates", () => {
 });
 
 describe.runIf(isWindows)("windows detection", () => {
-  it("uses an explicit path as is, without looking for another install", () => {
-    process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH = String.raw`D:\Custom\zotero.exe`;
-    fileAt(String.raw`D:\Custom\zotero.exe`);
-    readFileSyncMock.mockReturnValue(INI_TEXT as unknown as string);
-
-    expect(findZoteroBinary()).toMatchObject({
-      path: String.raw`D:\Custom\zotero.exe`,
-      source: "explicit",
-      version: "10.0.8",
-    });
-    expect(execSyncMock).not.toHaveBeenCalled();
-  });
-
   it("detects the install through App Paths and reads its version", () => {
     execSyncMock.mockImplementation((command: string) => {
       if (command.includes("App Paths"))
@@ -212,7 +198,6 @@ describe.runIf(isWindows)("windows detection", () => {
 
     expect(findZoteroBinary()).toMatchObject({
       path: ZOTERO_EXE,
-      source: "auto",
       version: "10.0.8",
     });
   });
@@ -238,12 +223,11 @@ describe.runIf(isWindows)("windows detection", () => {
   });
 
   it("looks again on every call, so a fresh install is found", () => {
-    process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH = ZOTERO_EXE;
     expect(findZoteroBinary()).toBeUndefined();
 
-    fileAt(ZOTERO_EXE);
+    fileAt(WINDOWS_FIXED_EXES[0]);
 
-    expect(findZoteroBinary()).toMatchObject({ path: ZOTERO_EXE });
+    expect(findZoteroBinary()).toMatchObject({ path: WINDOWS_FIXED_EXES[0] });
   });
 });
 
@@ -316,29 +300,6 @@ describe.runIf(isLinux)("linux candidates", () => {
 });
 
 describe.runIf(isLinux)("linux detection", () => {
-  it("uses an explicit path as is, without looking for another install", () => {
-    process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH = "/custom/zotero";
-    statSyncMock.mockReturnValue({
-      isFile: () => true,
-      mode: 0o100755,
-    } as Stats);
-    readFileSyncMock.mockReturnValue("[App]\nVersion=11.0-dev.2\n" as unknown as string);
-
-    expect(findZoteroBinary()).toMatchObject({
-      path: "/custom/zotero",
-      source: "explicit",
-      version: "11.0-dev.2",
-    });
-    expect(execSyncMock).not.toHaveBeenCalled();
-  });
-
-  it("does not fall back when the explicit path does not exist", () => {
-    process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH = "/nope/zotero";
-    execSyncMock.mockImplementation(() => "/opt/zotero/zotero\n");
-
-    expect(findZoteroBinary()).toBeUndefined();
-  });
-
   it("returns undefined when the machine has no Zotero", () => {
     expect(findZoteroBinary()).toBeUndefined();
   });

@@ -1,4 +1,3 @@
-import type { DeepPickOptional, DeepRequired } from "@zotero-plugin/utils";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ZoteroBinaryInfo } from "./zotero/binary-locator.js";
 import { Buffer } from "node:buffer";
@@ -8,7 +7,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { dateFormat, isRunning, logger } from "@zotero-plugin/utils";
-import { delay, toMerged } from "es-toolkit";
+import { delay } from "es-toolkit";
 import { ensureDir, ensureDirSync, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
 import { isLinux, isMacOS, isWindows } from "std-env";
 import { ZOTERO_LOG_DIR } from "./constant.js";
@@ -26,13 +25,15 @@ interface AddonInfo {
 }
 
 export interface ZoteroRunnerOptions {
-  binary: BinaryOptions;
-  profile: ProfileOptions;
-  plugins: PluginsOptions;
+  binary?: BinaryOptions;
+  profile?: ProfileOptions;
+  plugins?: PluginsOptions;
 }
 
 interface ProfileOptions {
+  /** The Zotero profile directory. */
   path?: string;
+  /** The Zotero data directory. When omitted, `--dataDir` is not passed. */
   dataDir?: string;
   // keepChanges?: boolean;
   createIfMissing?: boolean;
@@ -60,30 +61,11 @@ interface PluginInfo {
   sourceDir: string;
 }
 
-type InternalZoteroRunnerOptions = DeepRequired<ZoteroRunnerOptions>;
-type DefaultZoteroRunnerOptions = DeepPickOptional<ZoteroRunnerOptions>;
-
-const default_options = {
-  binary: {
-    // path: "",
-    autoDetect: true,
-    args: [],
-    devtools: true,
-    debugOutputWindow: false,
-    debugOutputFile: false,
-  },
-  profile: {
-    path: "./.scaffold/profile",
-    dataDir: "",
-    // keepChanges: true,
-    createIfMissing: true,
-    customPrefs: {},
-  },
-  plugins: {
-    asProxy: false,
-    list: [],
-  },
-} satisfies DefaultZoteroRunnerOptions;
+interface InternalZoteroRunnerOptions {
+  binary: Required<BinaryOptions>;
+  profile: Required<ProfileOptions>;
+  plugins: Required<PluginsOptions>;
+}
 
 /**
  * Manages one Zotero process: profile preparation, launch (optionally with
@@ -100,25 +82,50 @@ export class ZoteroRunner {
   public readonly binaryInfo: ZoteroBinaryInfo;
 
   constructor(options: ZoteroRunnerOptions) {
-    this.binaryInfo = resolveBinary(options.binary);
+    const profilePath = options.profile?.path?.trim() || "./.scaffold/profile";
+    const profileDataDir = options.profile?.dataDir?.trim() || "";
 
-    const merged = toMerged(default_options, options);
+    let binaryInfo: ZoteroBinaryInfo;
+    const explicitBinaryPath = options.binary?.path?.trim();
+    if (explicitBinaryPath) {
+      const info = validate(explicitBinaryPath);
+      if (!info)
+        throw new Error(zoteroNotFoundMessage([explicitBinaryPath]));
+      binaryInfo = info;
+    }
+    else if (options.binary?.autoDetect === false) {
+      throw new Error("No Zotero binary path provided, and auto-detection is disabled.");
+    }
+    else {
+      const found = findZoteroBinary();
+      if (!found)
+        throw new Error(zoteroNotFoundMessage(zoteroBinaryCandidates()));
+      binaryInfo = found;
+    }
+
+    this.binaryInfo = binaryInfo;
     this.options = {
-      ...merged,
-      binary: { ...merged.binary, path: this.binaryInfo.path },
+      binary: {
+        path: binaryInfo.path,
+        autoDetect: options.binary?.autoDetect ?? true,
+        args: options.binary?.args ?? [],
+        devtools: options.binary?.devtools ?? true,
+        debugOutputWindow: options.binary?.debugOutputWindow ?? false,
+        debugOutputFile: options.binary?.debugOutputFile ?? false,
+      },
+      profile: {
+        path: profilePath,
+        dataDir: profileDataDir,
+        createIfMissing: options.profile?.createIfMissing ?? true,
+        customPrefs: options.profile?.customPrefs ?? {},
+      },
+      plugins: {
+        asProxy: options.plugins?.asProxy ?? false,
+        list: options.plugins?.list ?? [],
+      },
     };
 
-    // if (options.profile.path === this.default_profile_path && !options.profile.keepChanges)
-    //   logger.warn("Profile at '.scaffold/profile' does not support discarding changes.");
-
-    if (!options.profile.path && !options.profile.dataDir)
-      this.options.profile.dataDir = "./.scaffold/data";
-
     logger.debug(this.options);
-  }
-
-  get default_profile_path(): string {
-    return default_options.profile.path;
   }
 
   async run(): Promise<void> {
@@ -146,21 +153,13 @@ export class ZoteroRunner {
 
     // Ensure profile
     if (!await pathExists(path)) {
-      if (createIfMissing)
-        await this.createProfile(this.default_profile_path);
-      else
-        throw new Error("The 'profile.path' must be provided when 'createIfMissing' is false.");
+      if (!createIfMissing)
+        throw new Error("The 'profile.path' does not exist and 'createIfMissing' is false.");
+      await this.createProfile(path);
     }
 
-    // const dataDir = prefsManager.getPref("extensions.zotero.dataDir");
-    // if (!keepChanges && path !== this.default_profile_path) {
-    //   await this.copyProfile(path);
-    //   if (dataDir)
-    //     await this.copyProfile(dataDir as string, this.default_data_dir);
-    // }
-
     // Setup prefs.js
-    const prefsPath = join(this.options.profile.path, "prefs.js");
+    const prefsPath = join(path, "prefs.js");
     const prefsManager = new PrefsManager("user_pref");
     prefsManager.setPrefs(defaultPrefs);
     if (await pathExists(prefsPath))
@@ -179,15 +178,9 @@ export class ZoteroRunner {
   }
 
   private async createProfile(path: string) {
-    logger.debug(`Creating profile at ${this.default_profile_path}...`);
+    logger.debug(`Creating profile at ${path}...`);
     await ensureDir(path);
   }
-
-  // private async copyProfile(from: string, to = this.default_profile_path) {
-  //   logger.debug(`Copying profile from '${this.options.profile.path}' to ${this.default_profile_path}...`);
-  //   await copy(from, to);
-  //   this.options.profile.path = to;
-  // }
 
   private async startZoteroInstance() {
     // Build args
@@ -466,29 +459,6 @@ export class ZoteroRunner {
   }
 }
 
-/**
- * An explicit path is never replaced by another install: a wrong one has to be
- * an error, or a typo would silently start a different Zotero.
- */
-function resolveBinary(binary: ZoteroRunnerOptions["binary"]): ZoteroBinaryInfo {
-  const explicitPath = binary.path?.trim();
-  if (explicitPath) {
-    const info = validate(explicitPath);
-    if (!info)
-      throw new Error(zoteroNotFoundMessage([explicitPath]));
-    return { ...info, source: "explicit" };
-  }
-
-  if (binary.autoDetect === false)
-    throw new Error("No Zotero binary path provided, and auto-detection is disabled.");
-
-  const found = findZoteroBinary();
-  if (!found)
-    throw new Error(zoteroNotFoundMessage(zoteroBinaryCandidates()));
-
-  return found;
-}
-
 /** The only "not found" text in the project. The search list is what makes it actionable. */
 function zoteroNotFoundMessage(searched: string[]): string {
   return [
@@ -620,8 +590,8 @@ export function killZotero(): void {
 /**
  * Remove Zotero log files (matching `zotero-*.log`) in `dir` that are
  * older than 7 days (fixed, not configurable). Only files matching the
- * scaffold naming are touched; missing directories and vanished files are
- * ignored.
+ * runner's naming scheme are touched; missing directories and vanished files
+ * are ignored.
  */
 export async function cleanupOldLogs(dir: string): Promise<void> {
   const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;

@@ -27,6 +27,7 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
 
   const zotero = new ZoteroRunner({
     binary: {
+      path: process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH?.trim(),
       devtools: ctx.config.test.devtools,
       args: [...ctx.config.test.startArgs],
     },

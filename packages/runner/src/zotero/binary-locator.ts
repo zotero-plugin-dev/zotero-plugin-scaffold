@@ -13,7 +13,6 @@ export interface ZoteroBinaryInfo {
   path: string;
   version?: string;
   channel?: ZoteroChannel;
-  source: "explicit" | "auto";
 }
 
 const REG_TYPE_RE = /REG_[A-Z_0-9]+/;
@@ -29,17 +28,9 @@ const APP_PATHS_KEYS = [
 const isWindows = process.platform === "win32";
 
 export function findZoteroBinary(): ZoteroBinaryInfo | undefined {
-  const envPath = process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH?.trim();
-  if (envPath) {
-    const info = validate(envPath);
-    return info && { ...info, source: "explicit" };
-  }
-
-  const found = zoteroBinaryCandidates()
+  return zoteroBinaryCandidates()
     .map(candidate => validate(candidate))
     .find(info => info !== undefined);
-
-  return found && { ...found, source: "auto" };
 }
 
 /** Every path worth trying, in priority order; the first one that exists wins. */
@@ -106,7 +97,7 @@ export function parseZoteroIni(iniText: string): Pick<ZoteroBinaryInfo, "version
   };
 }
 
-export function validate(binaryPath: string): Omit<ZoteroBinaryInfo, "source"> | undefined {
+export function validate(binaryPath: string): ZoteroBinaryInfo | undefined {
   let stats: Stats;
   try {
     stats = statSync(binaryPath);

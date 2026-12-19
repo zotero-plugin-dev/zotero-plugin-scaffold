@@ -5,6 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { ZoteroRunner } from "@zotero-plugin/zotero-runner";
 import { createBuilder } from "./builder/index.js";
+import { DATA_DIR, PROFILE_DIR } from "./constant.js";
 import { watch } from "./watcher.js";
 
 export interface DevServer extends Command {
@@ -27,16 +28,21 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
 
   const builder: Builder = await createBuilder(ctx);
 
+  const binaryPath = process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH;
+  const profilePath = process.env.ZOTERO_PLUGIN_PROFILE_PATH?.trim();
+  const dataDir = process.env.ZOTERO_PLUGIN_DATA_DIR?.trim() || (profilePath ? "" : DATA_DIR);
+
   const runner = new ZoteroRunner({
     binary: {
+      path: binaryPath,
       devtools,
       args: [...startArgs],
       debugOutputWindow,
       debugOutputFile,
     },
     profile: {
-      path: process.env.ZOTERO_PLUGIN_PROFILE_PATH,
-      dataDir: process.env.ZOTERO_PLUGIN_DATA_DIR,
+      path: profilePath || PROFILE_DIR,
+      dataDir,
       createIfMissing: createProfileIfMissing,
       customPrefs: prefs,
     },
