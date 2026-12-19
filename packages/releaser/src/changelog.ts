@@ -1,36 +1,36 @@
-import type { GitCommit } from "changelogen";
+import type { ResolvedRepo } from "@zotero-plugin/utils";
+import type { GitCommit, Reference } from "tiny-conventional-commits-parser";
+import type { ReleaseContext } from "./types.js";
 import { execSync } from "node:child_process";
-import process from "node:process";
-import { generateMarkDown, getGitDiff, loadChangelogConfig, parseCommits } from "changelogen";
-import { escapeRegExp } from "es-toolkit";
+import { resolveRepo } from "@zotero-plugin/utils";
+import { getCommits } from "tiny-conventional-commits-parser";
 
-export async function getConventionalChangelog(commits: GitCommit[]): Promise<string> {
-  // If user do not use Conventional Commit,
-  // return commit messages directly.
-  if (!commits[0].type) {
-    return commits.map(c => c.message).join("\n");
-  }
+export const SECTION_TITLES = {
+  breaking: "⚠️ Breaking Changes",
+  features: "✨ New Features",
+  fixes: "🩹 Fixes",
+  others: "📦 Others",
+} as const;
 
-  const resolvedCommits = commits.map((c) => {
-    if (c.type === "remove") {
-      c.isBreaking = true;
-    }
-    return c;
-  });
+const SECTION_KEYS = [
+  "breaking",
+  "features",
+  "fixes",
+  "others",
+] as const;
+const FEATURE_TYPES = new Set(["feat", "add"]);
+const FIX_TYPES = new Set(["fix", "change", "perf"]);
 
-  const _config = await loadChangelogConfig(process.cwd(), {
-    types: {
-      add: { title: "🚀 Enhancements", semver: "minor" },
-      change: { title: "🩹 Fixes", semver: "patch" },
-      remove: { title: "🩹 Fixes", semver: "minor" },
-    },
-    hideAuthorEmail: true,
-  });
-  const md = await generateMarkDown(resolvedCommits, _config);
-  return md.split("\n").slice(3).join("\n");
-}
+type SectionKey = typeof SECTION_KEYS[number];
 
-export async function getGitCommits(currentTag: string, commitMessageTemplate: string): Promise<GitCommit[]> {
+/**
+ * Resolves the tag before `currentTag`.
+ *
+ * A stable release skips over prerelease tags when looking for its previous
+ * tag (v1.2.3 follows v1.2.2, not v1.2.3-beta.2), while a prerelease may
+ * follow any tag. Throws when `currentTag` does not exist.
+ */
+export function resolvePreviousTag(currentTag: string): string | undefined {
   /**
    * Get all git tags
    *
@@ -49,45 +49,124 @@ export async function getGitCommits(currentTag: string, commitMessageTemplate: s
    * v2.0.14
    * ```
    */
-  const tags = execSync("git tag -l --sort=v:refname").toString().trim().split("\n");
-
+  const tags = execSync("git tag -l --sort=v:refname").toString().trim().split("\n").filter(Boolean);
   const currentTagIndex = tags.indexOf(currentTag);
   if (currentTagIndex === -1)
     throw new Error(`Tag "${currentTag}" not found.`);
 
-  let previousTagIndex = currentTagIndex - 1;
-  let previousTag: string | undefined;
+  if (currentTagIndex === 0)
+    return undefined;
 
-  if (currentTagIndex === 0) {
-    // If the current tag is the first tag, get all logs before this one
-    previousTag = undefined;
+  if (currentTag.includes("-"))
+    return tags[currentTagIndex - 1];
+
+  return tags.slice(0, currentTagIndex).findLast(tag => !tag.includes("-"));
+}
+
+/**
+ * Gets the commits in the range from `previousTag` to `currentTag`,
+ * excluding the tagged release commit itself.
+ */
+export function getGitCommits(previousTag: string | undefined, currentTag: string): GitCommit[] {
+  return getCommits(previousTag, `${currentTag}^`);
+}
+
+function sectionOf(commit: GitCommit): SectionKey {
+  if (commit.type === "remove" || commit.isBreaking)
+    return "breaking";
+  if (FEATURE_TYPES.has(commit.type))
+    return "features";
+  if (FIX_TYPES.has(commit.type))
+    return "fixes";
+  return "others";
+}
+
+function formatReference(reference: Reference, repo: ResolvedRepo | null): string {
+  if (repo?.provider !== "github")
+    return reference.value;
+
+  const kind = reference.type === "pull-request"
+    ? "pull"
+    : "issues";
+  return `[${reference.value}](https://github.com/${repo.repo}/${kind}/${reference.value.slice(1)})`;
+}
+
+function formatEntry(commit: GitCommit, repo: ResolvedRepo | null): string {
+  const scope = commit.scope
+    ? `**${commit.scope}:** `
+    : "";
+  let references: string;
+  if (commit.references.length > 0) {
+    references = commit.references.map(reference => formatReference(reference, repo)).join(", ");
   }
-  // Otherwise, get log between this tag and previous one
-  else if (currentTag.includes("-")) {
-    // If current tag is pre-release, previous one should be any (include prerelease and official)
-    previousTag = tags[previousTagIndex];
+  else if (repo?.provider === "github") {
+    references = `[${commit.shortHash}](https://github.com/${repo.repo}/commit/${commit.shortHash})`;
   }
   else {
-    // If current tag is official release, previous one should be official too
-    // Find the last non-pre-release tag
-    while (previousTagIndex >= 0 && tags[previousTagIndex].includes("-")) {
-      previousTagIndex--;
-    }
-    if (previousTagIndex < 0)
-    // If no previous official release is found, get all logs up to the currentTag
-      previousTag = undefined;
-    else
-      previousTag = tags[previousTagIndex];
+    references = commit.shortHash;
   }
 
-  // const commitMessage = this.ctx.config.release.bumpp.commit;
-  const filterRegex = new RegExp(escapeRegExp(commitMessageTemplate));
-  const rawCommits = (await getGitDiff(previousTag, currentTag)).filter(c => !filterRegex.test(c.message));
-  // @ts-expect-error we know options only needs scopeMap
-  return parseCommits(rawCommits, { scopeMap: {} });
+  const authors = commit.authors
+    .map(author => author.name.trim())
+    .filter(name => name && !name.includes("[bot]"));
+  const by = authors.length > 0
+    ? ` by ${authors.map(name => `@${name}`).join(", ")}`
+    : "";
 
-  // if (previousTag)
-  //   return execSync(`git log --pretty=format:"* %s (%h)" ${previousTag}..${currentTag}`).toString().trim();
-  // else
-  //   return execSync(`git log --pretty=format:"* %s (%h)" ${currentTag}`).toString().trim();
+  return `- ${scope}${commit.description} (${references})${by}`;
+}
+
+/**
+ * Renders commits into a four-section Markdown changelog:
+ * Breaking Changes, New Features, Fixes, Others.
+ */
+export function getConventionalChangelog(commits: GitCommit[], previousTag?: string, currentTag?: string): string {
+  if (commits.length === 0)
+    return "";
+
+  const repo = resolveRepo();
+  const sections: Record<SectionKey, GitCommit[]> = {
+    breaking: [],
+    features: [],
+    fixes: [],
+    others: [],
+  };
+
+  for (const commit of commits)
+    sections[sectionOf(commit)].push(commit);
+
+  const parts: string[] = [];
+  if (previousTag && currentTag && repo?.provider === "github")
+    parts.push(`[compare changes](https://github.com/${repo.repo}/compare/${previousTag}...${currentTag})`);
+
+  for (const key of SECTION_KEYS) {
+    if (sections[key].length === 0)
+      continue;
+    const entries = sections[key].map(commit => formatEntry(commit, repo));
+    parts.push(`### ${SECTION_TITLES[key]}\n\n${entries.join("\n")}`);
+  }
+
+  return parts.join("\n\n");
+}
+
+export async function getChangelog(ctx: ReleaseContext): Promise<string> {
+  let changelog: string;
+  const currentTag = ctx.tag ?? ctx.config.release.bumpp.tag.replaceAll("%s", ctx.version);
+  const previousTag = resolvePreviousTag(currentTag);
+  const rawCommits = getGitCommits(previousTag, currentTag);
+  if (rawCommits.length === 0)
+    return "_No significant changes._";
+
+  const changelogConfig = ctx.config.release.changelog;
+  if (typeof changelogConfig == "function") {
+    changelog = changelogConfig(ctx, rawCommits);
+  }
+  else if (!!changelogConfig && typeof changelogConfig == "string") {
+    changelog = execSync(changelogConfig).toString().trim();
+  }
+  else {
+    changelog = getConventionalChangelog(rawCommits, previousTag, currentTag);
+  }
+  ctx.logger.debug(`Got changelog:\n${changelog}\n`);
+  return changelog;
 }

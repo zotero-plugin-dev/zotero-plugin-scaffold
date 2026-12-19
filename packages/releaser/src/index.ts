@@ -1,8 +1,7 @@
 import type { Command } from "@zotero-plugin/core";
 import type { ReleaseContext, ReleaseProvider } from "./types.js";
-import { execSync } from "node:child_process";
 import { bump } from "./bump.js";
-import { getConventionalChangelog, getGitCommits } from "./changelog.js";
+import { getChangelog } from "./changelog.js";
 import { githubProvider } from "./providers/github.js";
 
 export const releaseProviders: ReleaseProvider[] = [githubProvider];
@@ -48,31 +47,8 @@ export async function release(ctx: ReleaseContext): Promise<void> {
   ctx.logger.success(`Done in ${(Date.now() - startedAt.getTime()) / 1000} s.`);
 }
 
-async function getChangelog(ctx: ReleaseContext): Promise<string> {
-  let changelog: string;
-  const rawCommit = await getGitCommits(
-    ctx.tag ?? ctx.config.release.bumpp.tag.replaceAll("%s", ctx.version),
-    ctx.commitMessage ?? ctx.config.release.bumpp.commit.replaceAll("%s", ctx.version),
-  );
-  if (rawCommit.length === 0) {
-    return "_No significant changes._";
-  }
-
-  const changelogConfig = ctx.config.release.changelog;
-  if (typeof changelogConfig == "function") {
-    changelog = changelogConfig(ctx, rawCommit);
-  }
-  else if (!!changelogConfig && typeof changelogConfig == "string") {
-    changelog = execSync(changelogConfig).toString().trim();
-  }
-  else {
-    changelog = await getConventionalChangelog(rawCommit);
-  }
-  ctx.logger.debug(`Got changelog:\n${changelog}\n`);
-  return changelog;
-}
-
 export { bump } from "./bump.js";
+export { SECTION_TITLES } from "./changelog.js";
 export { releaseDefaults, releaseTransform } from "./config.js";
 export { GitHub, githubProvider } from "./providers/github.js";
 export type {
@@ -84,3 +60,4 @@ export type {
   ResolvedReleaseConfig,
 } from "./types.js";
 export type { VersionBumpRelease } from "bumpp";
+export type { GitCommit } from "tiny-conventional-commits-parser";
