@@ -39,7 +39,7 @@ const {
   applicationIniPathOf,
   findZoteroBinary,
   parseZoteroIni,
-  validate,
+  validateZoteroBinary,
   zoteroBinaryCandidates,
 } = await import("./binary-locator.js");
 
@@ -114,7 +114,7 @@ describe("parseZoteroIni", () => {
   });
 });
 
-describe("validate", () => {
+describe("validateZoteroBinary", () => {
   it("returns path, version and channel of an existing executable", () => {
     statSyncMock.mockReturnValue({
       isFile: () => true,
@@ -123,7 +123,7 @@ describe("validate", () => {
     realpathSyncMock.mockImplementation(((path: string) => path) as unknown as typeof realpathSync);
     readFileSyncMock.mockReturnValue("[App]\r\nVersion=11.0-beta.3+212a7d6a5\r\n" as unknown as string);
 
-    expect(validate("/any/zotero")).toEqual({
+    expect(validateZoteroBinary("/any/zotero")).toEqual({
       path: "/any/zotero",
       version: "11.0-beta.3+212a7d6a5",
       channel: "beta",
@@ -137,11 +137,11 @@ describe("validate", () => {
     } as Stats);
     realpathSyncMock.mockImplementation(((path: string) => path) as unknown as typeof realpathSync);
 
-    expect(validate("/any/zotero")).toEqual({ path: "/any/zotero" });
+    expect(validateZoteroBinary("/any/zotero")).toEqual({ path: "/any/zotero" });
   });
 
   it("returns undefined for a file that is not there", () => {
-    expect(validate("/nope/zotero")).toBeUndefined();
+    expect(validateZoteroBinary("/nope/zotero")).toBeUndefined();
   });
 });
 
@@ -182,7 +182,7 @@ describe.runIf(isWindows)("windows candidates", () => {
   it("needs no execute bit, which Windows does not have", () => {
     fileAt(ZOTERO_EXE);
 
-    expect(validate(ZOTERO_EXE)).toMatchObject({ path: ZOTERO_EXE });
+    expect(validateZoteroBinary(ZOTERO_EXE)).toMatchObject({ path: ZOTERO_EXE });
   });
 });
 
@@ -273,7 +273,7 @@ describe.runIf(isLinux)("linux candidates", () => {
     }) as unknown as typeof readFileSync);
 
     // The linked path is what starts Zotero; the channel comes from the target.
-    expect(validate("/usr/bin/zotero")).toMatchObject({
+    expect(validateZoteroBinary("/usr/bin/zotero")).toMatchObject({
       path: "/usr/bin/zotero",
       version: "11.0-beta.3+212a7d6a5",
     });
@@ -285,7 +285,7 @@ describe.runIf(isLinux)("linux candidates", () => {
       mode: 0o100644,
     } as Stats);
 
-    expect(validate("/opt/zotero/zotero")).toBeUndefined();
+    expect(validateZoteroBinary("/opt/zotero/zotero")).toBeUndefined();
     expect(vi.mocked(logger.debug).mock.calls.flat().join("\n")).toContain("not executable");
   });
 
@@ -295,7 +295,7 @@ describe.runIf(isLinux)("linux candidates", () => {
       mode: 0o040755,
     } as Stats);
 
-    expect(validate("/opt/zotero/zotero")).toBeUndefined();
+    expect(validateZoteroBinary("/opt/zotero/zotero")).toBeUndefined();
   });
 });
 

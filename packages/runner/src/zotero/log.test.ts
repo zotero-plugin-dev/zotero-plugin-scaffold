@@ -1,6 +1,54 @@
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { Buffer } from "node:buffer";
-import { describe, expect, it } from "vitest";
-import { createMessageNormalizer, sanitizeZoteroMessage } from "./log-normalizer.js";
+import EventEmitter from "node:events";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { captureOutputToLogFiles, cleanupOldLogs, createMessageNormalizer, sanitizeZoteroMessage } from "./log.js";
+
+vi.mock("@zotero-plugin/utils", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@zotero-plugin/utils")>();
+  return {
+    ...actual,
+    logger: {
+      debug: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      error: vi.fn(),
+      fail: vi.fn(),
+      tip: vi.fn(),
+      success: vi.fn(),
+    },
+  };
+});
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempLogDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "zps-logs-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function makeFakeChild(): EventEmitter & {
+  stdout: EventEmitter;
+  stderr: EventEmitter;
+} {
+  const child = new EventEmitter() as EventEmitter & {
+    stdout: EventEmitter;
+    stderr: EventEmitter;
+  };
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  return child;
+}
 
 /**
  * Real capture from the zotero-linter output discussed in the issue:
@@ -240,5 +288,102 @@ describe("createMessageNormalizer", () => {
     normalizer.flush();
 
     expect(lines).toEqual(["(3)(+0000001): [Linter] 数据 测试"]);
+  });
+});
+
+describe("cleanupOldLogs", () => {
+  it("removes old zotero logs and keeps fresh & unrelated files", async () => {
+    const dir = makeTempLogDir();
+    const oldOut = join(dir, "zotero-20240101-000000.log");
+    const oldErr = join(dir, "zotero-20240101-000000-stderr.log");
+    const freshOut = join(dir, "zotero-20250827-175034.log");
+    const unrelated = join(dir, "other.log");
+
+    writeFileSync(oldOut, "old");
+    writeFileSync(oldErr, "old");
+    writeFileSync(freshOut, "fresh");
+    writeFileSync(unrelated, "unrelated");
+
+    const oldTime = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    utimesSync(oldOut, oldTime, oldTime);
+    utimesSync(oldErr, oldTime, oldTime);
+
+    await cleanupOldLogs(dir);
+
+    expect(existsSync(oldOut)).toBe(false);
+    expect(existsSync(oldErr)).toBe(false);
+    expect(existsSync(freshOut)).toBe(true);
+    expect(existsSync(unrelated)).toBe(true);
+  });
+
+  it("ignores a missing directory", async () => {
+    const dir = join(tmpdir(), "zps-logs-missing", String(Date.now()));
+    await expect(cleanupOldLogs(dir)).resolves.toBeUndefined();
+  });
+
+  it("does not touch files outside the zotero-*.log glob", async () => {
+    const dir = makeTempLogDir();
+    const notZotero = join(dir, "scaffold.log");
+    writeFileSync(notZotero, "x");
+
+    await cleanupOldLogs(dir);
+
+    expect(existsSync(notZotero)).toBe(true);
+    expect(readdirSync(dir)).toEqual(["scaffold.log"]);
+  });
+});
+
+describe("captureOutputToLogFiles", () => {
+  it("creates the log directory and files and returns their paths", () => {
+    const baseDir = makeTempLogDir();
+    const logDir = join(baseDir, "nested");
+    const child = makeFakeChild();
+
+    const { outPath, errPath } = captureOutputToLogFiles(
+      child as unknown as ChildProcessWithoutNullStreams,
+      logDir,
+    );
+
+    expect(existsSync(outPath)).toBe(true);
+    expect(existsSync(errPath)).toBe(true);
+    expect(basename(outPath)).toMatch(/^zotero-\d{8}-\d{6}\.log$/);
+    expect(basename(errPath)).toMatch(/^zotero-\d{8}-\d{6}-stderr\.log$/);
+
+    child.emit("close");
+  });
+
+  it("writes normalized stdout and ANSI-stripped stderr", () => {
+    const dir = makeTempLogDir();
+    const child = makeFakeChild();
+    const { outPath, errPath } = captureOutputToLogFiles(
+      child as unknown as ChildProcessWithoutNullStreams,
+      dir,
+    );
+
+    child.stdout.emit("data", Buffer.from(
+      "zotero(3)(\x1B[31;40m+0000001\x1B[0m): hello\nworld\n\n"
+      + "DevTools banner\n",
+    ));
+    child.stderr.emit("data", Buffer.from("\x1B[31mboom\x1B[0m\n"));
+    child.emit("close");
+
+    expect(readFileSync(outPath, "utf8")).toBe("(3)(+0000001): hello world\nDevTools banner\n");
+    expect(readFileSync(errPath, "utf8")).toBe("boom\n");
+  });
+
+  it("flushes pending output on close and closes the file descriptors", () => {
+    const dir = makeTempLogDir();
+    const child = makeFakeChild();
+    const { outPath, errPath } = captureOutputToLogFiles(
+      child as unknown as ChildProcessWithoutNullStreams,
+      dir,
+    );
+
+    child.stdout.emit("data", "zotero(3)(+0000001): trailing");
+    child.emit("close");
+
+    expect(readFileSync(outPath, "utf8")).toBe("(3)(+0000001): trailing\n");
+    expect(readFileSync(errPath, "utf8")).toBe("");
+    expect(() => child.stdout.emit("data", "zotero(3)(+0000001): after close\n\n")).toThrow();
   });
 });

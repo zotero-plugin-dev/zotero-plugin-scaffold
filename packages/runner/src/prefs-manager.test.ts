@@ -155,6 +155,16 @@ pref("test.boolean.true", true);
         "test.number": 42,
       });
     });
+
+    it("should return a shallow copy that does not expose internal state", () => {
+      prefsManager.setPref("test.string", "hello");
+
+      const prefs = prefsManager.getPrefs();
+      prefs["test.string"] = "changed";
+      prefs["test.added"] = true;
+
+      expect(prefsManager.getPrefs()).toEqual({ "test.string": "hello" });
+    });
   });
 
   describe("clearPrefs", () => {
@@ -201,6 +211,18 @@ pref("test.boolean.true", true);
       expect(prefsManager.getPrefsWithoutPrefix("prefix")).toEqual({
         key1: "value1",
         key2: "value2",
+      });
+    });
+
+    it("should only strip the prefix when it is the leading segment", () => {
+      prefsManager.setPrefs({
+        "prefix.key1": "value1",
+        "other.prefix.key2": "value2",
+      });
+
+      expect(prefsManager.getPrefsWithoutPrefix("prefix")).toEqual({
+        "key1": "value1",
+        "other.prefix.key2": "value2",
       });
     });
   });

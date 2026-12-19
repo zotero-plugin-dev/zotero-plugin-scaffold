@@ -43,7 +43,6 @@
     "@swc-next/generator": "catalog:",
     "@swc-next/parser": "catalog:",
     "@zotero-plugin/utils": "workspace:*",
-    "es-toolkit": "catalog:",
     "fs-extra": "catalog:",
     "std-env": "catalog:"
   },

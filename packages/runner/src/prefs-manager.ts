@@ -112,52 +112,6 @@ export class PrefsManager {
   }
 
   /**
-   * Parse Method 1 - Using RegExp
-   * @deprecated
-   */
-  private parseByRegExp(content: string) {
-    const _map: Prefs = {};
-    // eslint-disable-next-line regexp/no-super-linear-backtracking
-    const prefPattern = /^(pref|user_pref)\s*\(\s*["']([^"']+)["']\s*,\s*(.+)\s*,?\s*\)\s*;?$/gm;
-    const matches = content.matchAll(prefPattern);
-    for (const match of matches) {
-      const key = match[2].trim();
-      const value = match[3].trim();
-      _map[key] = this.cleanValue(value);
-    }
-    return _map;
-  }
-
-  /**
-   * Parse Method 2 - Using eval
-   * @deprecated
-   */
-  // private parseByEval(content: string) {
-  //   const _map: Prefs = {};
-  //   // eslint-disable-next-line unused-imports/no-unused-vars
-  //   const pref = (key: any, value: any) => {
-  //     _map[key.trim()] = this.cleanValue(value.trim());
-  //   };
-  //   // eslint-disable-next-line no-eval
-  //   eval(content);
-  //   return _map;
-  // }
-
-  cleanValue(value: string): string | number | boolean {
-    if (value === "true")
-      return true;
-    else if (value === "false")
-      return false;
-    else if (!Number.isNaN(Number(value)))
-      return Number(value);
-    // eslint-disable-next-line regexp/no-unused-capturing-group
-    else if (/^["'](.*)["']$/.test(value))
-      return value.replace(/^["'](.*)["']$/, "$1");
-    else
-      return value;
-  }
-
-  /**
    * Render Method 2 - Using swc-next
    */
   render(): string {
@@ -189,21 +143,6 @@ export class PrefsManager {
     return generateSync(ast).code;
   }
 
-  /**
-   * Render Method 1 - Using string
-   * @deprecated
-   */
-  private renderByString() {
-    return Object.entries(this.prefs).map(([key, value]) => {
-      const _v = typeof value === "string"
-        ? `"${value
-          .replaceAll("\\", "\\\\")
-          .replaceAll("\"", "\\\"")}"`
-        : value;
-      return `${this.namespace}("${key}", ${_v});`;
-    }).join("\n");
-  }
-
   async read(path: string): Promise<void> {
     const content = await readFile(path, "utf-8");
     const map = this.parse(content);
@@ -232,12 +171,12 @@ export class PrefsManager {
     });
   }
 
-  getPref(key: string): PrefValue {
-    return this.prefs[key] ?? undefined;
+  getPref(key: string): PrefValue | undefined {
+    return this.prefs[key];
   }
 
   getPrefs(): Prefs {
-    return this.prefs;
+    return { ...this.prefs };
   }
 
   clearPrefs(): void {
@@ -257,28 +196,16 @@ export class PrefsManager {
 
   getPrefsWithoutPrefix(prefix: string): Prefs {
     const _prefs: Prefs = {};
+    const dotPrefix = `${prefix}.`;
     for (const pref in this.prefs) {
-      _prefs[pref.replace(`${prefix}.`, "")] = this.prefs[pref];
+      const key = pref.startsWith(dotPrefix)
+        ? pref.slice(dotPrefix.length)
+        : pref;
+      _prefs[key] = this.prefs[pref];
     }
     return _prefs;
   }
 }
-
-/** Backup */
-// // prettier-ignore
-// type PluginPrefKey<K extends keyof _PluginPrefsMap> = \`${prefix}.\${K}\`;
-//
-// // prettier-ignore
-// type PluginPrefsMap = {
-//   [K in keyof _PluginPrefsMap as PluginPrefKey<K>]: _PluginPrefsMap[K]
-// };
-//
-// declare namespace _ZoteroTypes {
-//   interface Prefs {
-//     get: <K extends keyof PluginPrefsMap>(key: K, global?: boolean) => PluginPrefsMap[K];
-//     set: <K extends keyof PluginPrefsMap>(key: K, value: PluginPrefsMap[K], global?: boolean) => any;
-//   }
-// }
 
 /**
  * Get the diagnostic message from an error thrown by `@swc-next/parser`.

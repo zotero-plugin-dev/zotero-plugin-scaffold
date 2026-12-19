@@ -1,4 +1,10 @@
 import type { Buffer } from "node:buffer";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { closeSync, openSync, writeSync } from "node:fs";
+import { readdir, stat, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { dateFormat, logger } from "@zotero-plugin/utils";
+import { ensureDirSync } from "fs-extra/esm";
 
 /**
  * ANSI escape sequences (e.g. `\x1b[31;40m`, `\x1b[0m`) that Zotero embeds
@@ -6,7 +12,7 @@ import type { Buffer } from "node:buffer";
  * land raw when stdout is captured to a file.
  */
 // eslint-disable-next-line no-control-regex -- matching real ANSI escape bytes (ESC)
-export const ANSI_ESCAPE_RE: RegExp = /\x1B\[[0-9;]*[a-z]/gi;
+const ANSI_ESCAPE_RE: RegExp = /\x1B\[[0-9;]*[a-z]/gi;
 
 /**
  * Literal prefix Zotero prepends to every text-console debug message
@@ -142,4 +148,72 @@ export function createMessageNormalizer(onMessage: (message: string) => void): M
       inMessage = false;
     },
   };
+}
+
+/**
+ * Capture a Zotero child's stdout/stderr into timestamped files under
+ * `logDir`, normalizing stdout messages and stripping ANSI codes from both
+ * streams. Resolves nothing: paths are returned immediately and the files are
+ * flushed & closed when the child emits `close`.
+ */
+export function captureOutputToLogFiles(
+  child: ChildProcessWithoutNullStreams,
+  logDir: string,
+): { outPath: string; errPath: string } {
+  ensureDirSync(logDir);
+  void cleanupOldLogs(logDir);
+
+  const time = dateFormat("YYYYmmdd-HHMMSS", new Date());
+  const outPath = join(logDir, `zotero-${time}.log`);
+  const errPath = join(logDir, `zotero-${time}-stderr.log`);
+  const outFd = openSync(outPath, "a");
+  const errFd = openSync(errPath, "a");
+
+  logger.info(`Zotero output logs: ${outPath} / ${errPath}`);
+
+  const stdoutNormalizer = createMessageNormalizer(line => writeSync(outFd, `${line}\n`));
+  const stderrDecoder = new TextDecoder("utf-8");
+  child.stdout.on("data", data => stdoutNormalizer.push(data));
+  child.stderr.on("data", (data) => {
+    const text = stderrDecoder.decode(data, { stream: true }).replace(ANSI_ESCAPE_RE, "");
+    writeSync(errFd, text);
+  });
+  child.on("close", () => {
+    stdoutNormalizer.flush();
+    const stderrTail = stderrDecoder.decode();
+    if (stderrTail)
+      writeSync(errFd, stderrTail.replace(ANSI_ESCAPE_RE, ""));
+    closeSync(outFd);
+    closeSync(errFd);
+  });
+
+  return { outPath, errPath };
+}
+
+/**
+ * Remove Zotero log files (matching `zotero-*.log`) in `dir` that are
+ * older than 7 days (fixed, not configurable). Only files matching the
+ * runner's naming scheme are touched; missing directories and vanished files
+ * are ignored.
+ */
+export async function cleanupOldLogs(dir: string): Promise<void> {
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  }
+  catch {
+    return;
+  }
+  await Promise.all(names
+    .filter(name => name.startsWith("zotero-") && name.endsWith(".log"))
+    .map(async (name) => {
+      try {
+        if ((await stat(join(dir, name))).mtimeMs < cutoff)
+          await unlink(join(dir, name));
+      }
+      catch {
+        // The file may be gone by now (removed concurrently)
+      }
+    }));
 }

@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 import process from "node:process";
 import { CACHE_DIR } from "@zotero-plugin/core";
 import { LOG_LEVEL, logger } from "@zotero-plugin/utils";
-import { findZoteroBinary, validate } from "@zotero-plugin/zotero-runner";
+import { findZoteroBinary, validateZoteroBinary } from "@zotero-plugin/zotero-runner";
 import { isDebug, isLinux } from "std-env";
 import { Xvfb } from "xvfb-ts";
 
@@ -86,7 +86,7 @@ export async function installZoteroLinux(): Promise<void> {
   // machine without one pays for the download.
   const explicitPath = process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH?.trim();
   const installed = explicitPath
-    ? validate(explicitPath)
+    ? validateZoteroBinary(explicitPath)
     : findZoteroBinary();
   if (explicitPath && !installed)
     throw new Error(`Zotero binary not found at ${explicitPath}.`);

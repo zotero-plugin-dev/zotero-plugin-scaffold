@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import process from "node:process";
 import { logger } from "@zotero-plugin/utils";
-import { uniqBy } from "es-toolkit";
+import { isMacOS, isWindows } from "std-env";
 
 export type ZoteroChannel = "stable" | "beta" | "dev";
 
@@ -25,11 +25,9 @@ const APP_PATHS_KEYS = [
   "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\zotero.exe",
 ];
 
-const isWindows = process.platform === "win32";
-
 export function findZoteroBinary(): ZoteroBinaryInfo | undefined {
   return zoteroBinaryCandidates()
-    .map(candidate => validate(candidate))
+    .map(candidate => validateZoteroBinary(candidate))
     .find(info => info !== undefined);
 }
 
@@ -62,19 +60,24 @@ export function zoteroBinaryCandidates(): string[] {
           `${home}/.local/share/flatpak/exports/bin/org.zotero.Zotero`,
         ];
 
-  return uniqBy(
-    candidates
-      .map(candidate => candidate.trim())
-      .filter(candidate => isAbsolute(candidate)),
-    candidate => isWindows
-      ? candidate.toLowerCase()
-      : candidate,
-  );
+  const seen = new Set<string>();
+  return candidates
+    .map(candidate => candidate.trim())
+    .filter(candidate => isAbsolute(candidate))
+    .filter((candidate) => {
+      const key = isWindows
+        ? candidate.toLowerCase()
+        : candidate;
+      if (seen.has(key))
+        return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 export function applicationIniPathOf(binaryPath: string): string {
   const root = dirname(binaryPath);
-  return process.platform === "darwin"
+  return isMacOS
     ? join(root, "..", "Resources", "app", "application.ini")
     : join(root, "app", "application.ini");
 }
@@ -97,7 +100,7 @@ export function parseZoteroIni(iniText: string): Pick<ZoteroBinaryInfo, "version
   };
 }
 
-export function validate(binaryPath: string): ZoteroBinaryInfo | undefined {
+export function validateZoteroBinary(binaryPath: string): ZoteroBinaryInfo | undefined {
   let stats: Stats;
   try {
     stats = statSync(binaryPath);
@@ -203,4 +206,14 @@ function canonical(binaryPath: string): string {
   catch {
     return binaryPath;
   }
+}
+
+/** The only "not found" text in the project. The search list is what makes it actionable. */
+export function zoteroNotFoundMessage(searched: string[]): string {
+  return [
+    "Zotero binary not found.",
+    "Looked in:",
+    ...searched.map(candidate => `  - ${candidate}`),
+    "Set ZOTERO_PLUGIN_ZOTERO_BIN_PATH to point at your Zotero executable.",
+  ].join("\n");
 }

@@ -5,7 +5,7 @@
  * Portions of this file are derived from code originally licensed under the
  * Mozilla Public License, Version 2.0 (MPL-2.0). The original MPL-2.0 licensed
  * code can be found at:
- * - WebExt (MPL-2.0): https://github.com/mozilla/web-ext/blob/master/src/firefox/rdp-client.js.
+ * - WebExt (MPL-2.0): https://github.com/mozilla/web-ext/blob/master/src/firefox/preferences.js.
  *
  * Modifications to the original MPL-2.0 code are distributed under
  * the terms of the AGPL-3.0-or-later license. As required by the MPL-2.0, this file
@@ -15,12 +15,6 @@
  *
  * For details, see the LICENSE file in the root of this project.
  */
-
-export const nonOverridablePreferences: string[] = [
-  "devtools.debugger.remote-enabled",
-  "devtools.debugger.prompt-connection",
-  "xpinstall.signatures.required",
-];
 
 // Preferences Maps
 
