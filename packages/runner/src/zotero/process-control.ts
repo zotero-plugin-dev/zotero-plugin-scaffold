@@ -1,42 +1,6 @@
 import { Buffer } from "node:buffer";
 import { execSync } from "node:child_process";
-import process from "node:process";
 import { isLinux, isMacOS, isWindows } from "std-env";
-
-/** Run the configured kill command override, or the built platform command. */
-function runKillCommand(command: string): void {
-  if (process.env.ZOTERO_PLUGIN_KILL_COMMAND) {
-    execSync(process.env.ZOTERO_PLUGIN_KILL_COMMAND);
-    return;
-  }
-  execSync(command);
-}
-
-/** Force-kill a single process by PID. */
-export function killZoteroByPid(pid: number): void {
-  runKillCommand(isWindows
-    ? `taskkill /f /pid ${pid}`
-    : `kill -9 ${pid}`);
-}
-
-/** True while the OS still reports the given PID. */
-export function isPidAlive(pid: number): boolean {
-  try {
-    if (isWindows) {
-      const out = execSync(`tasklist /fi "PID eq ${pid}" /nh`, { encoding: "utf8" });
-      const pidColumn = String(pid);
-      return out.split(/\r?\n/).some((line) => {
-        const columns = line.trim().split(/\s+/);
-        return columns[1] === pidColumn;
-      });
-    }
-    execSync(`kill -0 ${pid}`);
-    return true;
-  }
-  catch {
-    return false;
-  }
-}
 
 /** Escape a literal string for use inside an ERE (pgrep -f pattern). */
 function escapeRegExp(value: string): string {
@@ -94,10 +58,10 @@ export function killZoteroByProfile(profilePath: string): void {
         "| ForEach-Object { taskkill /f /pid $_.ProcessId 2>$null | Out-Null };",
       ].join("");
       const encoded = Buffer.from(script, "utf16le").toString("base64");
-      runKillCommand(`powershell -NoProfile -EncodedCommand ${encoded}`);
+      execSync(`powershell -NoProfile -EncodedCommand ${encoded}`);
     }
     else if (isMacOS || isLinux) {
-      runKillCommand(`pkill -9 -f "${profilePath}"`);
+      execSync(`pkill -9 -f "${profilePath}"`);
       // Linux: content processes share the profile path in /proc cmdline
       // (unlike Windows), so pkill -f already covers them.
     }

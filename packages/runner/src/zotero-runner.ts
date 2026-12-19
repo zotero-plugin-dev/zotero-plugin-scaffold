@@ -9,7 +9,7 @@ import { PrefsManager } from "./prefs-manager.js";
 import { findZoteroBinary, validateZoteroBinary, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
 import { captureOutputToLogFiles } from "./zotero/log.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
-import { isPidAlive, isZoteroRunningByProfile, killZoteroByPid, killZoteroByProfile } from "./zotero/process-control.js";
+import { isZoteroRunningByProfile, killZoteroByProfile } from "./zotero/process-control.js";
 import { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
 
 /** An entry of Zotero's extensions.json (the fields this runner touches). */
@@ -79,8 +79,7 @@ interface InternalZoteroRunnerOptions {
 /**
  * Manages one Zotero process: profile preparation, launch (optionally with
  * the remote debugger), proxy/temporary plugin installation, reloading and
- * shutdown. Helpers that act on a profile without a runner (cold-boot
- * cleanup, takeover checks) live as module-level functions below.
+ * shutdown.
  */
 export class ZoteroRunner {
   private options: InternalZoteroRunnerOptions;
@@ -367,31 +366,22 @@ export class ZoteroRunner {
   /**
    * Stop the Zotero instance this runner started.
    *
-   * Zotero restarts itself on first launch (`setupProfile` nulls
-   * `extensions.lastAppBuildId`/`lastAppVersion`, forcing an "update"
-   * restart), so the spawned PID may already have been replaced. Every
-   * instance whose command line uses this runner's profile is killed — an
-   * image-wide kill (`taskkill /im zotero.exe`) would take down sibling
-   * instances of parallel projects.
+   * The spawned process is only Zotero's bootstrap launcher: it re-executes
+   * Zotero under a new PID and exits, so `this.process.pid` does not identify
+   * the live instance. Stop by profile instead — this also avoids taking down
+   * sibling instances of parallel projects.
    */
   public exit(): void {
     this.remoteFirefox.disconnect();
+    // Belt & suspenders: normally the launcher has already exited and this
+    // is a no-op (Node ignores signals to an exited child), but it still
+    // stops the spawned process if it is somehow still alive.
     this.process?.kill();
-    // Nothing left on this profile means Zotero is done, so the force kills
+    // Nothing left on this profile means Zotero is done, so the force kill
     // below would only report a failure.
     if (!this.isRunning())
       return;
 
     killZoteroByProfile(resolve(this.options.profile.path));
-    // Belt & suspenders: force-kill the original PID if it survived.
-    const pid = this.process?.pid;
-    if (pid && isPidAlive(pid)) {
-      try {
-        killZoteroByPid(pid);
-      }
-      catch {
-        logger.fail("Kill Zotero failed.");
-      }
-    }
   }
 }
