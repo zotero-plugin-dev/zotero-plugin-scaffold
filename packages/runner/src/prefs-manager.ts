@@ -186,7 +186,7 @@ export class PrefsManager {
   getPrefsWithPrefix(prefix: string): Prefs {
     const _prefs: Prefs = {};
     for (const pref in this.prefs) {
-      if (pref.startsWith(prefix))
+      if (pref.startsWith(`${prefix}.`))
         _prefs[pref] = this.prefs[pref];
       else
         _prefs[`${prefix}.${pref}`] = this.prefs[pref];

@@ -199,6 +199,16 @@ pref("test.boolean.true", true);
         "prefix.key1": "value1",
       });
     });
+
+    it("should only treat the prefix as present when it is followed by a dot", () => {
+      prefsManager.setPrefs({
+        "prefixOther.key": "value",
+      });
+
+      expect(prefsManager.getPrefsWithPrefix("prefix")).toEqual({
+        "prefix.prefixOther.key": "value",
+      });
+    });
   });
 
   describe("getPrefsWithoutPrefix", () => {
