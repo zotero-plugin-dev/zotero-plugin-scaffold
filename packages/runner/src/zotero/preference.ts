@@ -16,12 +16,6 @@
  * For details, see the LICENSE file in the root of this project.
  */
 
-export const nonOverridablePreferences: string[] = [
-  "devtools.debugger.remote-enabled",
-  "devtools.debugger.prompt-connection",
-  "xpinstall.signatures.required",
-];
-
 // Preferences Maps
 
 const prefsCommon = {

@@ -112,52 +112,6 @@ export class PrefsManager {
   }
 
   /**
-   * Parse Method 1 - Using RegExp
-   * @deprecated
-   */
-  private parseByRegExp(content: string) {
-    const _map: Prefs = {};
-    // eslint-disable-next-line regexp/no-super-linear-backtracking
-    const prefPattern = /^(pref|user_pref)\s*\(\s*["']([^"']+)["']\s*,\s*(.+)\s*,?\s*\)\s*;?$/gm;
-    const matches = content.matchAll(prefPattern);
-    for (const match of matches) {
-      const key = match[2].trim();
-      const value = match[3].trim();
-      _map[key] = this.cleanValue(value);
-    }
-    return _map;
-  }
-
-  /**
-   * Parse Method 2 - Using eval
-   * @deprecated
-   */
-  // private parseByEval(content: string) {
-  //   const _map: Prefs = {};
-  //   // eslint-disable-next-line unused-imports/no-unused-vars
-  //   const pref = (key: any, value: any) => {
-  //     _map[key.trim()] = this.cleanValue(value.trim());
-  //   };
-  //   // eslint-disable-next-line no-eval
-  //   eval(content);
-  //   return _map;
-  // }
-
-  cleanValue(value: string): string | number | boolean {
-    if (value === "true")
-      return true;
-    else if (value === "false")
-      return false;
-    else if (!Number.isNaN(Number(value)))
-      return Number(value);
-    // eslint-disable-next-line regexp/no-unused-capturing-group
-    else if (/^["'](.*)["']$/.test(value))
-      return value.replace(/^["'](.*)["']$/, "$1");
-    else
-      return value;
-  }
-
-  /**
    * Render Method 2 - Using swc-next
    */
   render(): string {
@@ -187,21 +141,6 @@ export class PrefsManager {
     };
 
     return generateSync(ast).code;
-  }
-
-  /**
-   * Render Method 1 - Using string
-   * @deprecated
-   */
-  private renderByString() {
-    return Object.entries(this.prefs).map(([key, value]) => {
-      const _v = typeof value === "string"
-        ? `"${value
-          .replaceAll("\\", "\\\\")
-          .replaceAll("\"", "\\\"")}"`
-        : value;
-      return `${this.namespace}("${key}", ${_v});`;
-    }).join("\n");
   }
 
   async read(path: string): Promise<void> {
@@ -264,22 +203,6 @@ export class PrefsManager {
   }
 }
 
-/** Backup */
-// // prettier-ignore
-// type PluginPrefKey<K extends keyof _PluginPrefsMap> = \`${prefix}.\${K}\`;
-//
-// // prettier-ignore
-// type PluginPrefsMap = {
-//   [K in keyof _PluginPrefsMap as PluginPrefKey<K>]: _PluginPrefsMap[K]
-// };
-//
-// declare namespace _ZoteroTypes {
-//   interface Prefs {
-//     get: <K extends keyof PluginPrefsMap>(key: K, global?: boolean) => PluginPrefsMap[K];
-//     set: <K extends keyof PluginPrefsMap>(key: K, value: PluginPrefsMap[K], global?: boolean) => any;
-//   }
-// }
-
 /**
  * Get the diagnostic message from an error thrown by `@swc-next/parser`.
  *
@@ -315,93 +238,3 @@ function makeLiteral(value: PrefValue): Literal {
     value,
   } as Literal;
 }
-
-/**
- * AST example, parsed from below content by `@swc-next/parser`.
- *
- * @example
- * pref("key2", "value")
- * pref("key1", -1)
- */
-const _ast_example = {
-  type: "Program",
-  start: 0,
-  end: 39,
-  sourceType: "script",
-  hashbang: null,
-  body: [
-    {
-      type: "ExpressionStatement",
-      start: 0,
-      end: 21,
-      expression: {
-        type: "CallExpression",
-        start: 0,
-        end: 21,
-        callee: {
-          type: "Identifier",
-          start: 0,
-          end: 4,
-          name: "pref",
-        },
-        arguments: [
-          {
-            type: "Literal",
-            start: 5,
-            end: 11,
-            value: "key2",
-            raw: "\"key2\"",
-          },
-          {
-            type: "Literal",
-            start: 13,
-            end: 20,
-            value: "value",
-            raw: "\"value\"",
-          },
-        ],
-        optional: false,
-      },
-    },
-    {
-      type: "ExpressionStatement",
-      start: 22,
-      end: 38,
-      expression: {
-        type: "CallExpression",
-        start: 22,
-        end: 38,
-        callee: {
-          type: "Identifier",
-          start: 22,
-          end: 26,
-          name: "pref",
-        },
-        arguments: [
-          {
-            type: "Literal",
-            start: 27,
-            end: 33,
-            value: "key1",
-            raw: "\"key1\"",
-          },
-          {
-            type: "UnaryExpression",
-            start: 35,
-            end: 37,
-            operator: "-",
-            prefix: true,
-            argument: {
-              type: "Literal",
-              start: 36,
-              end: 37,
-              value: 1,
-              raw: "1",
-            },
-          },
-        ],
-        optional: false,
-      },
-    },
-  ],
-};

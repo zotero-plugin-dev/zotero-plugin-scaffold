@@ -6,8 +6,7 @@ import { closeSync, openSync, writeSync } from "node:fs";
 import { readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { dateFormat, isRunning, logger } from "@zotero-plugin/utils";
-import { delay } from "es-toolkit";
+import { dateFormat, logger } from "@zotero-plugin/utils";
 import { ensureDir, ensureDirSync, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
 import { isLinux, isMacOS, isWindows } from "std-env";
 import { PrefsManager } from "./prefs-manager.js";
@@ -383,45 +382,8 @@ export class ZoteroRunner {
     }
   }
 
-  public async reloadProxyPluginByZToolkit(id: string, name: string, version: string): Promise<void> {
-    const reloadScript = `
-    (async () => {
-    Services.obs.notifyObservers(null, "startupcache-invalidate", null);
-    const { AddonManager } = ChromeUtils.import("resource://gre/modules/AddonManager.jsm");
-    const addon = await AddonManager.getAddonByID("${id}");
-    await addon.reload();
-    const progressWindow = new Zotero.ProgressWindow({ closeOnClick: true });
-    progressWindow.changeHeadline("${name} Hot Reload");
-    progressWindow.progress = new progressWindow.ItemProgress(
-        "chrome://zotero/skin/tick.png",
-        "VERSION=${version}, BUILD=${new Date().toLocaleString()}. By zotero-plugin-toolkit"
-    );
-    progressWindow.progress.setProgress(100);
-    progressWindow.show();
-    progressWindow.startCloseTimer(5000);
-    })()`;
-    const url = `zotero://ztoolkit-debug/?run=${encodeURIComponent(
-      reloadScript,
-    )}`;
-    const startZoteroCmd = `"${this.options.binary.path}" --purgecaches -profile "${this.options.profile.path}"`;
-    const command = `${startZoteroCmd} -url "${url}"`;
-    execSync(command);
-  }
-
-  // Do not use this method if possible,
-  // as frequent execSync can cause Zotero to crash.
-  private async reloadAllProxyPlugins() {
-    for (const { id } of this.options.plugins.list) {
-      await this.reloadProxyPluginByZToolkit(id, id, id);
-      await delay(2000);
-    }
-  }
-
   public async reloadAllPlugins(): Promise<void> {
-    if (this.options.plugins.asProxy)
-      await this.reloadAllProxyPlugins();
-    else
-      await this.reloadAllTemporaryPlugins();
+    await this.reloadAllTemporaryPlugins();
   }
 
   /**
@@ -564,42 +526,6 @@ export function killZoteroByProfile(profilePath: string): void {
   }
   catch {
     // no matching process (already dead) — not an error
-  }
-}
-
-/**
- * Kills every running Zotero instance. Only used as a manual cleanup helper;
- * `ZoteroRunner.exit()` targets its own profile.
- */
-export function killZotero(): void {
-  function kill() {
-    try {
-      if (process.env.ZOTERO_PLUGIN_KILL_COMMAND) {
-        execSync(process.env.ZOTERO_PLUGIN_KILL_COMMAND);
-      }
-      else if (isWindows) {
-        execSync("taskkill /f /im zotero.exe");
-      }
-      else if (isMacOS) {
-        execSync("kill -9 $(ps -x | grep zotero)");
-      }
-      else if (isLinux) {
-        execSync("pkill -9 zotero");
-      }
-      else {
-        logger.error("No commands found for this operating system.");
-      }
-    }
-    catch {
-      logger.fail("Kill Zotero failed.");
-    }
-  }
-
-  if (isRunning("zotero")) {
-    kill();
-  }
-  else {
-    logger.fail("No Zotero instance is currently running.");
   }
 }
 
