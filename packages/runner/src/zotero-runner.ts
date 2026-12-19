@@ -89,6 +89,8 @@ interface InternalZoteroRunnerOptions {
 export class ZoteroRunner {
   private options: InternalZoteroRunnerOptions;
   private remoteFirefox = new RemoteFirefox();
+  /** Installed temporary addon ids keyed by resolved source dir, as reported by RDP. */
+  private pluginAddonIds = new Map<string, string>();
   /** The spawned Zotero process, once `run()` has started it. */
   public process?: ChildProcessWithoutNullStreams;
   /** Which Zotero this runner will start, and what its install says about itself. */
@@ -285,8 +287,9 @@ export class ZoteroRunner {
   private async installTemporaryPlugins() {
     // Install all the temporary addons.
     for (const plugin of this.options.plugins.list) {
+      const sourceDir = resolve(plugin.sourceDir);
       const addonId = await this.remoteFirefox
-        .installTemporaryAddon(resolve(plugin.sourceDir))
+        .installTemporaryAddon(sourceDir)
         .then((installResult) => {
           return installResult.addon.id;
         });
@@ -294,6 +297,8 @@ export class ZoteroRunner {
       if (!addonId) {
         throw new Error("Unexpected missing addonId in the installAsTemporaryAddon result");
       }
+
+      this.pluginAddonIds.set(sourceDir, addonId);
     }
   }
 
@@ -348,7 +353,8 @@ export class ZoteroRunner {
     sourceDir: string;
     reloadError: unknown;
   }> {
-    const addonId = this.options.plugins.list.find(p => p.sourceDir === sourceDir)?.id;
+    const addonId = this.pluginAddonIds.get(resolve(sourceDir))
+      ?? this.options.plugins.list.find(p => p.sourceDir === sourceDir)?.id;
 
     if (!addonId) {
       return {
@@ -462,6 +468,11 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
+/** Escape a literal string for use inside an ERE (pgrep -f pattern). */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * True if a Zotero process whose command line references the profile path is
  * still running.
@@ -477,7 +488,7 @@ export function isZoteroRunningByProfile(profilePath: string): boolean {
       const out = execSync(`powershell -NoProfile -EncodedCommand ${encoded}`, { encoding: "utf8" });
       return out.trim().endsWith("True");
     }
-    execSync(`pgrep -f "${profilePath}"`, { stdio: "ignore" });
+    execSync(`pgrep -f "(^|/)zotero[^/[:space:]]*([[:space:]]|$).*${escapeRegExp(profilePath)}"`, { stdio: "ignore" });
     return true;
   }
   catch {

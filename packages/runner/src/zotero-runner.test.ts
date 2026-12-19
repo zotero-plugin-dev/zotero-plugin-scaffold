@@ -1,11 +1,12 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanupOldLogs, ZoteroRunner } from "./zotero-runner.js";
+import { cleanupOldLogs, isZoteroRunningByProfile, ZoteroRunner } from "./zotero-runner.js";
 
-const { findZoteroBinaryMock } = vi.hoisted(() => ({
+const { findZoteroBinaryMock, execSyncMock } = vi.hoisted(() => ({
   findZoteroBinaryMock: vi.fn(),
+  execSyncMock: vi.fn(),
 }));
 
 vi.mock("./zotero/binary-locator.js", async (importOriginal) => {
@@ -16,8 +17,27 @@ vi.mock("./zotero/binary-locator.js", async (importOriginal) => {
   };
 });
 
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    execSync: execSyncMock,
+  };
+});
+
+vi.mock("std-env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("std-env")>();
+  return {
+    ...actual,
+    isWindows: false,
+    isMacOS: false,
+    isLinux: true,
+  };
+});
+
 beforeEach(() => {
   findZoteroBinaryMock.mockReset();
+  execSyncMock.mockReset();
 });
 
 const tempDirs: string[] = [];
@@ -122,5 +142,79 @@ describe("cleanupOldLogs", () => {
 
     expect(existsSync(notZotero)).toBe(true);
     expect(readdirSync(dir)).toEqual(["scaffold.log"]);
+  });
+});
+
+describe("isZoteroRunningByProfile (non-Windows)", () => {
+  it("matches a zotero process with the profile path and escapes regex metacharacters", () => {
+    execSyncMock.mockReturnValue("");
+
+    expect(isZoteroRunningByProfile("/tmp/prof[1].test")).toBe(true);
+    expect(execSyncMock).toHaveBeenCalledWith(
+      "pgrep -f \"(^|/)zotero[^/[:space:]]*([[:space:]]|$).*/tmp/prof\\[1\\]\\.test\"",
+      { stdio: "ignore" },
+    );
+  });
+
+  it("returns false when pgrep finds no matching process", () => {
+    execSyncMock.mockImplementation(() => {
+      throw new Error("no process");
+    });
+
+    expect(isZoteroRunningByProfile("/tmp/prof")).toBe(false);
+  });
+});
+
+describe("temporary plugin addon id mapping", () => {
+  function makeRunner(list: { id: string; sourceDir: string }[]) {
+    findZoteroBinaryMock.mockReturnValue({ path: "/fake/zotero" });
+    return new ZoteroRunner({
+      plugins: { list },
+    });
+  }
+
+  it("reloads using the addon id reported by installTemporaryAddon", async () => {
+    const runner = makeRunner([
+      { id: "declared-id", sourceDir: "./relative-src" },
+    ]);
+    const installTemporaryAddon = vi.fn().mockResolvedValue({
+      addon: { id: "manifest-id" },
+    });
+    const reloadAddon = vi.fn().mockResolvedValue(undefined);
+    (runner as unknown as { remoteFirefox: unknown }).remoteFirefox = {
+      installTemporaryAddon,
+      reloadAddon,
+    };
+
+    await (runner as unknown as { installTemporaryPlugins: () => Promise<void> }).installTemporaryPlugins();
+    const result = await runner.reloadTemporaryPluginBySourceDir("./relative-src");
+
+    expect(installTemporaryAddon).toHaveBeenCalledWith(resolve("./relative-src"));
+    expect(reloadAddon).toHaveBeenCalledWith("manifest-id");
+    expect(result).toEqual({ sourceDir: "./relative-src", reloadError: undefined });
+  });
+
+  it("falls back to the declared plugin id when the plugin was not installed as temporary", async () => {
+    const runner = makeRunner([
+      { id: "declared-id", sourceDir: "./proxy-src" },
+    ]);
+    const reloadAddon = vi.fn().mockResolvedValue(undefined);
+    (runner as unknown as { remoteFirefox: unknown }).remoteFirefox = { reloadAddon };
+
+    const result = await runner.reloadTemporaryPluginBySourceDir("./proxy-src");
+
+    expect(reloadAddon).toHaveBeenCalledWith("declared-id");
+    expect(result).toEqual({ sourceDir: "./proxy-src", reloadError: undefined });
+  });
+
+  it("returns an error when neither an installed nor a declared id exists", async () => {
+    const runner = makeRunner([]);
+    const reloadAddon = vi.fn();
+    (runner as unknown as { remoteFirefox: unknown }).remoteFirefox = { reloadAddon };
+
+    const result = await runner.reloadTemporaryPluginBySourceDir("./unknown");
+
+    expect(reloadAddon).not.toHaveBeenCalled();
+    expect(result.reloadError).toBeInstanceOf(Error);
   });
 });

@@ -171,12 +171,12 @@ export class PrefsManager {
     });
   }
 
-  getPref(key: string): PrefValue {
-    return this.prefs[key] ?? undefined;
+  getPref(key: string): PrefValue | undefined {
+    return this.prefs[key];
   }
 
   getPrefs(): Prefs {
-    return this.prefs;
+    return { ...this.prefs };
   }
 
   clearPrefs(): void {
@@ -196,8 +196,12 @@ export class PrefsManager {
 
   getPrefsWithoutPrefix(prefix: string): Prefs {
     const _prefs: Prefs = {};
+    const dotPrefix = `${prefix}.`;
     for (const pref in this.prefs) {
-      _prefs[pref.replace(`${prefix}.`, "")] = this.prefs[pref];
+      const key = pref.startsWith(dotPrefix)
+        ? pref.slice(dotPrefix.length)
+        : pref;
+      _prefs[key] = this.prefs[pref];
     }
     return _prefs;
   }
