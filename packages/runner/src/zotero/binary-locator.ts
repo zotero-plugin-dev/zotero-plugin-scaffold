@@ -5,7 +5,6 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import process from "node:process";
 import { logger } from "@zotero-plugin/utils";
-import { uniqBy } from "es-toolkit";
 import { isMacOS, isWindows } from "std-env";
 
 export type ZoteroChannel = "stable" | "beta" | "dev";
@@ -61,14 +60,19 @@ export function zoteroBinaryCandidates(): string[] {
           `${home}/.local/share/flatpak/exports/bin/org.zotero.Zotero`,
         ];
 
-  return uniqBy(
-    candidates
-      .map(candidate => candidate.trim())
-      .filter(candidate => isAbsolute(candidate)),
-    candidate => isWindows
-      ? candidate.toLowerCase()
-      : candidate,
-  );
+  const seen = new Set<string>();
+  return candidates
+    .map(candidate => candidate.trim())
+    .filter(candidate => isAbsolute(candidate))
+    .filter((candidate) => {
+      const key = isWindows
+        ? candidate.toLowerCase()
+        : candidate;
+      if (seen.has(key))
+        return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 export function applicationIniPathOf(binaryPath: string): string {
