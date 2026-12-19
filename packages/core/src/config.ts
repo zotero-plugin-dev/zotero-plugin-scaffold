@@ -2,6 +2,7 @@ import type { BaseConfig, BuildConfig, ConfigTransform, DevServerConfig, Resolve
 import { resolve } from "node:path";
 import { logger, template, toArray } from "@zotero-plugin/utils";
 import { mapValues } from "es-toolkit";
+import { LOG_DIR } from "./constant.js";
 
 export const baseDefaults: BaseConfig = {
   source: "src",
@@ -50,8 +51,9 @@ export const devServerDefaults: DevServerConfig = {
   devServer: {
     devtools: true,
     startArgs: [],
-    debugOutputWindow: false,
-    debugOutputFile: true,
+    debugWindow: false,
+    debugLog: true,
+    debugLogDir: LOG_DIR,
     prefs: {},
     asProxy: false,
     prebuild: true,

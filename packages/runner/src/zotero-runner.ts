@@ -10,7 +10,6 @@ import { dateFormat, isRunning, logger } from "@zotero-plugin/utils";
 import { delay } from "es-toolkit";
 import { ensureDir, ensureDirSync, outputFile, outputJSON, pathExists, readJSON, remove } from "fs-extra/esm";
 import { isLinux, isMacOS, isWindows } from "std-env";
-import { ZOTERO_LOG_DIR } from "./constant.js";
 import { PrefsManager } from "./prefs-manager.js";
 import { findZoteroBinary, validate, zoteroBinaryCandidates } from "./zotero/binary-locator.js";
 import { ANSI_ESCAPE_RE, createMessageNormalizer } from "./zotero/log-normalizer.js";
@@ -47,8 +46,23 @@ interface BinaryOptions {
   autoDetect?: boolean;
   args?: string[];
   devtools?: boolean;
-  debugOutputWindow?: boolean;
-  debugOutputFile?: boolean;
+  /**
+   * Open the Zotero Debug Output window on startup (appends `-ZoteroDebug`).
+   *
+   * @default false
+   */
+  debugWindow?: boolean;
+  /**
+   * Write Zotero stdout/stderr to timestamped log files, enabling
+   * `-ZoteroDebugText`.
+   *
+   * @default false
+   */
+  debugLog?: boolean;
+  /**
+   * Directory for log files when `debugLog` is enabled. Defaults to `./logs`.
+   */
+  debugLogDir?: string;
 }
 
 interface PluginsOptions {
@@ -110,8 +124,9 @@ export class ZoteroRunner {
         autoDetect: options.binary?.autoDetect ?? true,
         args: options.binary?.args ?? [],
         devtools: options.binary?.devtools ?? true,
-        debugOutputWindow: options.binary?.debugOutputWindow ?? false,
-        debugOutputFile: options.binary?.debugOutputFile ?? false,
+        debugWindow: options.binary?.debugWindow ?? false,
+        debugLog: options.binary?.debugLog ?? false,
+        debugLogDir: options.binary?.debugLogDir?.trim() || "./logs",
       },
       profile: {
         path: profilePath,
@@ -196,11 +211,11 @@ export class ZoteroRunner {
       args.push("--jsdebugger");
     }
     // `-ZoteroDebug` (forceDebugLog=2) opens the Debug Output window when requested
-    if (this.options.binary.debugOutputWindow) {
+    if (this.options.binary.debugWindow) {
       args.push("-ZoteroDebug");
     }
     // `-ZoteroDebugText` (forceDebugLog=1) makes `Zotero.debug()` / `dump()` output go to stdout.
-    if (this.options.binary.debugOutputFile) {
+    if (this.options.binary.debugLog) {
       args.push("-ZoteroDebugText");
     }
     if (this.options.binary.args) {
@@ -227,13 +242,14 @@ export class ZoteroRunner {
     this.process = spawn(this.options.binary.path, args, { env });
     logger.debug(`Zotero started, pid: ${this.process.pid}`);
 
-    if (this.options.binary.debugOutputFile) {
-      ensureDirSync(ZOTERO_LOG_DIR);
-      void cleanupOldLogs(ZOTERO_LOG_DIR);
+    if (this.options.binary.debugLog) {
+      const logDir = resolve(this.options.binary.debugLogDir);
+      ensureDirSync(logDir);
+      void cleanupOldLogs(logDir);
 
       const time = dateFormat("YYYYmmdd-HHMMSS", new Date());
-      const outPath = join(ZOTERO_LOG_DIR, `zotero-${time}.log`);
-      const errPath = join(ZOTERO_LOG_DIR, `zotero-${time}-stderr.log`);
+      const outPath = join(logDir, `zotero-${time}.log`);
+      const errPath = join(logDir, `zotero-${time}-stderr.log`);
       const outFd = openSync(outPath, "a");
       const errFd = openSync(errPath, "a");
 

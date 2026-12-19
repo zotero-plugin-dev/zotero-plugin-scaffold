@@ -17,8 +17,9 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
   const { logger } = ctx;
   const {
     devtools,
-    debugOutputWindow,
-    debugOutputFile,
+    debugWindow,
+    debugLog,
+    debugLogDir,
     startArgs,
     prefs,
     createProfileIfMissing,
@@ -37,8 +38,9 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
       path: binaryPath,
       devtools,
       args: [...startArgs],
-      debugOutputWindow,
-      debugOutputFile,
+      debugWindow,
+      debugLog,
+      debugLogDir,
     },
     profile: {
       path: profilePath || PROFILE_DIR,

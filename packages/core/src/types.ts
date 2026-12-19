@@ -544,37 +544,51 @@ export interface DevServerConfig {
      * Whether to open the Zotero Debug Output window on startup
      * (appends `-ZoteroDebug`).
      *
-     * This only controls the window. Debug output is always recorded when
-     * `debugOutputFile` is enabled: scaffold then appends `-ZoteroDebugText`,
+     * This only controls the window. Debug output is recorded to log files
+     * when `debugLog` is enabled: scaffold then appends `-ZoteroDebugText`,
      * so `Zotero.debug()` / `dump()` output goes to stdout and is captured into
      * the log file regardless of this option.
      *
      * 是否在启动时打开 Zotero 的 Debug Output 窗口（追加 `-ZoteroDebug`）。
      *
-     * 此项仅控制窗口。调试输出在 {@link DevServerConfig.debugOutputFile}
+     * 此项仅控制窗口。调试输出在 {@link DevServerConfig.debugLog}
      * 启用时被记录到日志文件：此时脚手架追加 `-ZoteroDebugText`，
      * `Zotero.debug()` / `dump()` 输出进 stdout 并被捕获到日志文件，
      * 与本选项无关。
      *
      * @default false
      */
-    debugOutputWindow: boolean;
+    debugWindow: boolean;
 
     /**
-     * Whether to record the Zotero process debug output (stdout/stderr) to
-     * log files under `.scaffold/logs/`.
+     * Whether to write Zotero process debug output (stdout/stderr) to log
+     * files. When enabled, Scaffold appends `-ZoteroDebugText` and writes to
+     * `debugLogDir`.
      *
-     * - stdout → `.scaffold/logs/zotero-<starttime>.log`
-     * - stderr → `.scaffold/logs/zotero-<starttime>-stderr.log`
+     * Files are named by launch time:
+     * - stdout → `<dir>/zotero-<starttime>.log`
+     * - stderr → `<dir>/zotero-<starttime>-stderr.log`
      *
-     * 是否把 Zotero 进程的调试输出（stdout/stderr）写入 `.scaffold/logs/` 下的日志文件。
+     * 是否把 Zotero 进程的调试输出（stdout/stderr）写入日志文件。
+     * 启用时脚手架追加 `-ZoteroDebugText`，并写入 `debugLogDir`。
      *
-     * - stdout → `.scaffold/logs/zotero-<启动时间>.log`
-     * - stderr → `.scaffold/logs/zotero-<启动时间>-stderr.log`
+     * 日志文件按启动时间命名：
+     * - stdout → `<dir>/zotero-<启动时间>.log`
+     * - stderr → `<dir>/zotero-<启动时间>-stderr.log`
      *
      * @default true
      */
-    debugOutputFile: boolean;
+    debugLog: boolean;
+
+    /**
+     * Directory containing the log files written when `debugLog` is enabled.
+     * Ignored when `debugLog` is false.
+     *
+     * 启用 `debugLog` 时日志文件的存放目录；`debugLog` 关闭时忽略。
+     *
+     * @default ".scaffold/logs"
+     */
+    debugLogDir: string;
 
     /**
      * The default preferences for the dev server.

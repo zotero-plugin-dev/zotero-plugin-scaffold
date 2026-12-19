@@ -48,10 +48,10 @@ export default defineConfig({
 
 ## Debug Output
 
-When `devServer.debugOutputFile` is enabled (default), Scaffold appends `-ZoteroDebugText` to the Zotero startup arguments, so `Zotero.debug()` / `dump()` output goes to stdout. The process stdout/stderr are captured and written to log files under `.scaffold/logs/`, numbered by the launch time:
+When `devServer.debugLog` is enabled (default), Scaffold appends `-ZoteroDebugText` to the Zotero startup arguments, so `Zotero.debug()` / `dump()` output goes to stdout. The process stdout/stderr are captured and written to log files under `devServer.debugLogDir`, numbered by the launch time:
 
-- stdout → `.scaffold/logs/zotero-<starttime>.log`
-- stderr → `.scaffold/logs/zotero-<starttime>-stderr.log`
+- stdout → `<debugLogDir>/zotero-<starttime>.log`
+- stderr → `<debugLogDir>/zotero-<starttime>-stderr.log`
 
 On startup the exact file paths are printed to the serve console (so you can `tail -f` them for real-time output). Files older than 7 days are removed automatically.
 
@@ -60,14 +60,12 @@ import { defineConfig } from "zotero-plugin-scaffold";
 // ---cut---
 export default defineConfig({
   devServer: {
-    debugOutputFile: true,
-    debugOutputWindow: false,
+    debugLog: true,
+    debugLogDir: ".scaffold/logs",
+    debugWindow: false,
   },
 });
 ```
-
-- `devServer.debugOutputWindow` only controls whether the Zotero Debug Output window is opened (appends `-ZoteroDebug`). Debug output recording is independent of it.
-- `devServer.debugOutputFile: false` disables file logging; stdout/stderr are still consumed (to prevent the pipe buffer from filling up and blocking Zotero) but discarded.
 
 ## Hot Reloading and Proxy File
 
