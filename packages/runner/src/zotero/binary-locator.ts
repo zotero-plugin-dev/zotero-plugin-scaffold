@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import process from "node:process";
 import { logger } from "@zotero-plugin/utils";
 import { uniqBy } from "es-toolkit";
+import { isMacOS, isWindows } from "std-env";
 
 export type ZoteroChannel = "stable" | "beta" | "dev";
 
@@ -24,8 +25,6 @@ const APP_PATHS_KEYS = [
   "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\zotero.exe",
   "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\zotero.exe",
 ];
-
-const isWindows = process.platform === "win32";
 
 export function findZoteroBinary(): ZoteroBinaryInfo | undefined {
   return zoteroBinaryCandidates()
@@ -74,7 +73,7 @@ export function zoteroBinaryCandidates(): string[] {
 
 export function applicationIniPathOf(binaryPath: string): string {
   const root = dirname(binaryPath);
-  return process.platform === "darwin"
+  return isMacOS
     ? join(root, "..", "Resources", "app", "application.ini")
     : join(root, "app", "application.ini");
 }

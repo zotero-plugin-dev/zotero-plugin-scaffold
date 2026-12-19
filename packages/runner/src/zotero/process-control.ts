@@ -19,7 +19,11 @@ export function isPidAlive(pid: number): boolean {
   try {
     if (isWindows) {
       const out = execSync(`tasklist /fi "PID eq ${pid}" /nh`, { encoding: "utf8" });
-      return out.includes(String(pid));
+      const pidColumn = String(pid);
+      return out.split(/\r?\n/).some((line) => {
+        const columns = line.trim().split(/\s+/);
+        return columns[1] === pidColumn;
+      });
     }
     execSync(`kill -0 ${pid}`);
     return true;

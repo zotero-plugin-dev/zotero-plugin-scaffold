@@ -31,7 +31,6 @@ export interface ProfileOptions {
   path?: string;
   /** The Zotero data directory. When omitted, `--dataDir` is not passed. */
   dataDir?: string;
-  // keepChanges?: boolean;
   createIfMissing?: boolean;
   customPrefs?: Record<string, string | number | boolean>;
 }
@@ -198,7 +197,7 @@ export class ZoteroRunner {
 
   private async startZoteroInstance() {
     // Build args
-    let args: string[] = ["--purgecaches", "-no-remote"];
+    const args: string[] = ["--purgecaches", "-no-remote"];
     if (this.options.profile.path) {
       args.push("-profile", resolve(this.options.profile.path));
     }
@@ -217,12 +216,7 @@ export class ZoteroRunner {
     if (this.options.binary.debugLog) {
       args.push("-ZoteroDebugText");
     }
-    if (this.options.binary.args) {
-      args = [
-        ...args,
-        ...this.options.binary.args,
-      ];
-    }
+    args.push(...this.options.binary.args);
 
     // support for starting the remote debugger server
     const remotePort = await findFreeTcpPort();
