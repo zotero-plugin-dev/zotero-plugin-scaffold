@@ -60,6 +60,19 @@ describe("temporary plugin addon id mapping", () => {
     expect(result).toEqual({ sourceDir: "./proxy-src", reloadError: undefined });
   });
 
+  it("matches the declared plugin even when the caller spells sourceDir differently", async () => {
+    const runner = makeRunner([
+      { id: "declared-id", sourceDir: "./proxy-src" },
+    ]);
+    const reloadAddon = vi.fn().mockResolvedValue(undefined);
+    (runner as unknown as { remoteFirefox: unknown }).remoteFirefox = { reloadAddon };
+
+    const result = await runner.reloadTemporaryPluginBySourceDir("proxy-src");
+
+    expect(reloadAddon).toHaveBeenCalledWith("declared-id");
+    expect(result).toEqual({ sourceDir: "proxy-src", reloadError: undefined });
+  });
+
   it("returns an error when neither an installed nor a declared id exists", async () => {
     const runner = makeRunner([]);
     const reloadAddon = vi.fn();

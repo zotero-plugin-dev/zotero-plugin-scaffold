@@ -241,8 +241,8 @@ export class ZoteroRunner {
     else {
       // Always consume stdout/stderr (even when logging is off) to avoid
       // blocking Zotero on a full pipe buffer.
-      this.process.stdout?.on("data", () => {});
-      this.process.stderr?.on("data", () => {});
+      this.process.stdout.on("data", () => {});
+      this.process.stderr.on("data", () => {});
     }
 
     logger.debug("Connecting to the remote Firefox debugger...");
@@ -319,8 +319,9 @@ export class ZoteroRunner {
     sourceDir: string;
     reloadError: unknown;
   }> {
-    const addonId = this.pluginAddonIds.get(resolve(sourceDir))
-      ?? this.options.plugins.list.find(p => p.sourceDir === sourceDir)?.id;
+    const resolvedSourceDir = resolve(sourceDir);
+    const addonId = this.pluginAddonIds.get(resolvedSourceDir)
+      ?? this.options.plugins.list.find(p => resolve(p.sourceDir) === resolvedSourceDir)?.id;
 
     if (!addonId) {
       return {
@@ -345,17 +346,13 @@ export class ZoteroRunner {
     return { sourceDir, reloadError: undefined };
   }
 
-  private async reloadAllTemporaryPlugins() {
+  public async reloadAllPlugins(): Promise<void> {
     for (const { sourceDir } of this.options.plugins.list) {
       const res = await this.reloadTemporaryPluginBySourceDir(sourceDir);
       if (res.reloadError instanceof Error) {
         logger.error(res.reloadError);
       }
     }
-  }
-
-  public async reloadAllPlugins(): Promise<void> {
-    await this.reloadAllTemporaryPlugins();
   }
 
   /**

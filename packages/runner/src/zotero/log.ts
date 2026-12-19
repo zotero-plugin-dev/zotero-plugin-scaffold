@@ -153,8 +153,8 @@ export function createMessageNormalizer(onMessage: (message: string) => void): M
 /**
  * Capture a Zotero child's stdout/stderr into timestamped files under
  * `logDir`, normalizing stdout messages and stripping ANSI codes from both
- * streams. Resolves nothing: paths are returned immediately and the files are
- * flushed & closed when the child emits `close`.
+ * streams. Reads no files: the returned paths are valid immediately, and the
+ * files are flushed & closed when the child emits `close`.
  */
 export function captureOutputToLogFiles(
   child: ChildProcessWithoutNullStreams,
