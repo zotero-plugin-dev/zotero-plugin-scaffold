@@ -50,6 +50,8 @@ function createFetchStub(options: FetchStubOptions = {}) {
     else
       inputUrl = input.url;
     const url = new URL(inputUrl);
+    if (url.hostname !== "api.github.com")
+      throw new Error(`Unexpected host: ${url.hostname}`);
     const method = init.method ?? "GET";
     const body = typeof init.body === "string"
       ? JSON.parse(init.body) as Record<string, unknown>
@@ -58,7 +60,7 @@ function createFetchStub(options: FetchStubOptions = {}) {
     const pathname = url.pathname;
     const releasesPath = /^\/repos\/[^/]+\/[^/]+\/releases$/;
 
-    if (url.hostname === "uploads.github.com" && method === "POST") {
+    if (method === "POST" && /^\/repos\/[^/]+\/[^/]+\/releases\/\d+\/assets$/.test(pathname)) {
       const name = url.searchParams.get("name") ?? "";
       calls.push(`upload:${name}`);
       uploaded.push(name);

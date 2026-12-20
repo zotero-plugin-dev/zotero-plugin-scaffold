@@ -29,6 +29,19 @@ interface CreateReleaseOptions {
   prerelease: boolean;
 }
 
+interface GitHubRequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  /**
+   * Request body. Serialized as JSON when `contentType` is `application/json`
+   * (the default); otherwise passed as-is.
+   */
+  body?: BodyInit | Record<string, unknown>;
+  /** Content-Type of `body`, defaults to `application/json`. */
+  contentType?: string;
+  /** Request timeout in milliseconds. */
+  timeout?: number;
+}
+
 class GitHubApiError extends Error {
   status: number;
 
@@ -124,7 +137,6 @@ export class GitHub {
   async getReleaseByTag(tag: string): Promise<GitHubRelease | undefined> {
     try {
       const release = await this.request<GitHubRelease>(
-        "GET",
         `/releases/tags/${encodeURIComponent(tag)}`,
       );
       this.logger.debug(`Found release with tag "${tag}", id=${release.id}, immutable=${release.immutable}.`);
@@ -153,10 +165,7 @@ export class GitHub {
     // Drafts are not returned by the tag endpoint, so scan the first page of
     // releases. This assumes a draft of a previous failed run is recent enough
     // to be on page 1; older drafts need manual cleanup.
-    const releases = await this.request<GitHubRelease[]>(
-      "GET",
-      "/releases?per_page=100",
-    );
+    const releases = await this.request<GitHubRelease[]>("/releases?per_page=100");
 
     const draft = releases.find(release => release.draft && release.tag_name === tag);
     if (draft)
@@ -168,8 +177,9 @@ export class GitHub {
   async createRelease(options: CreateReleaseOptions): Promise<GitHubRelease> {
     this.logger.debug("Creating release...");
     this.logger.debug(options);
-    const release = await this.request<GitHubRelease>("POST", "/releases", {
-      json: { ...options, draft: true },
+    const release = await this.request<GitHubRelease>("/releases", {
+      method: "POST",
+      body: { ...options, draft: true },
     });
     this.logger.debug(`Create release "${release.tag_name}" success, id: ${release.id}.`);
     return release;
@@ -187,8 +197,9 @@ export class GitHub {
   ): Promise<GitHubRelease> {
     const { prerelease, makeLatest = false } = options;
     this.logger.debug(`Publishing release ${releaseID} (prerelease=${prerelease}, makeLatest=${makeLatest})...`);
-    const release = await this.request<GitHubRelease>("PATCH", `/releases/${releaseID}`, {
-      json: {
+    const release = await this.request<GitHubRelease>(`/releases/${releaseID}`, {
+      method: "PATCH",
+      body: {
         draft: false,
         prerelease,
         // Drafts and prereleases cannot be marked as the latest release.
@@ -202,10 +213,7 @@ export class GitHub {
   }
 
   async listAssets(releaseID: number): Promise<GitHubReleaseAsset[]> {
-    return await this.request<GitHubReleaseAsset[]>(
-      "GET",
-      `/releases/${releaseID}/assets?per_page=100`,
-    );
+    return await this.request<GitHubReleaseAsset[]>(`/releases/${releaseID}/assets?per_page=100`);
   }
 
   /**
@@ -218,7 +226,7 @@ export class GitHub {
 
     if (existing) {
       this.logger.debug(`Deleting existed asset "${assetName}" (id: ${existing.id}) in release ${releaseID}...`);
-      await this.request<void>("DELETE", `/releases/assets/${existing.id}`);
+      await this.request<void>(`/releases/assets/${existing.id}`, { method: "DELETE" });
     }
 
     await this.uploadAsset(releaseID, assetPath);
@@ -227,16 +235,15 @@ export class GitHub {
   async uploadAsset(releaseID: number, asset: string): Promise<{ id: number }> {
     const assetName = basename(asset);
     this.logger.debug(`Uploading ${assetName} to release ${releaseID}`);
-    const { owner, repo } = this.remote;
     try {
       const uploaded = await this.request<GitHubReleaseAsset>(
-        "POST",
-        `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseID}/assets?name=${encodeURIComponent(assetName)}`,
+        `/releases/${releaseID}/assets?name=${encodeURIComponent(assetName)}`,
         {
-          headers: { "content-type": getMimeTypeByFileName(asset) || "application/octet-stream" },
+          method: "POST",
+          contentType: getMimeTypeByFileName(asset) || "application/octet-stream",
           body: await readFile(asset),
           // Uploads can take longer than regular API requests.
-          timeoutMs: 300_000,
+          timeout: 300_000,
         },
       );
       this.logger.debug(`Upload "${uploaded.name}" success, assetId: ${uploaded.id}`);
@@ -304,14 +311,15 @@ export class GitHub {
         continue;
 
       this.logger.debug(`Delete existed asset ${manifest} in release ${updater}`);
-      await this.request<void>("DELETE", `/releases/assets/${existedAsset.id}`);
+      await this.request<void>(`/releases/assets/${existedAsset.id}`, { method: "DELETE" });
     }
 
     for (const manifest of manifests)
       await this.uploadAsset(release.id, join(dist, manifest));
 
-    await this.request<GitHubRelease>("PATCH", `/releases/${release.id}`, {
-      json: {
+    await this.request<GitHubRelease>(`/releases/${release.id}`, {
+      method: "PATCH",
+      body: {
         name: "Release Manifest",
         body: this.manifestBody,
         prerelease: true,
@@ -321,35 +329,30 @@ export class GitHub {
   }
 
   private async request<T>(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
-    urlOrPath: string,
-    { json, body: initBody, headers: initHeaders, timeoutMs = 30_000 }: {
-      json?: unknown;
-      body?: BodyInit;
-      headers?: HeadersInit;
-      timeoutMs?: number;
-    } = {},
+    endpoint: string,
+    { method = "GET", body, contentType = "application/json", timeout = 30_000 }: GitHubRequestOptions = {},
   ): Promise<T> {
-    const url = urlOrPath.startsWith("http")
-      ? urlOrPath
-      : `https://api.github.com/repos/${this.remote.owner}/${this.remote.repo}${urlOrPath}`;
-    const headers = new Headers(initHeaders);
+    const url = `https://api.github.com/repos/${this.remote.owner}/${this.remote.repo}${endpoint}`;
+
+    const headers = new Headers();
     headers.set("Authorization", `Bearer ${this.token}`);
     headers.set("Accept", "application/vnd.github+json");
-    headers.set("X-GitHub-Api-Version", "2022-11-28");
+    headers.set("X-GitHub-Api-Version", "2026-03-10");
     headers.set("User-Agent", "zotero-plugin-scaffold");
 
-    let body = initBody;
-    if (json !== undefined) {
-      headers.set("Content-Type", "application/json");
-      body = JSON.stringify(json);
+    let requestBody: BodyInit | undefined;
+    if (body !== undefined) {
+      headers.set("Content-Type", contentType);
+      requestBody = contentType === "application/json"
+        ? JSON.stringify(body)
+        : body as BodyInit;
     }
 
     const response = await fetch(url, {
       method,
       headers,
-      body,
-      signal: AbortSignal.timeout(timeoutMs),
+      body: requestBody,
+      signal: AbortSignal.timeout(timeout),
     });
 
     if (!response.ok) {
