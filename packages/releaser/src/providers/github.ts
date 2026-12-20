@@ -92,10 +92,8 @@ export class GitHub {
       }
 
       if (release.immutable) {
-        this.logger.error(
-          `GitHub does not allow adding assets to the published immutable release "${tag}". `
-          + `Please bump a new version and release again, note that the tag "${tag}" cannot be reused.`,
-        );
+        this.logger.error(`The release "${tag}" is immutable, so "${assetName}" cannot be uploaded to it.`);
+        this.logImmutableHint();
         throw new Error(`Unable to upload "${assetName}" to the immutable release "${tag}".`);
       }
     }
@@ -152,6 +150,9 @@ export class GitHub {
     if (published)
       return published;
 
+    // Drafts are not returned by the tag endpoint, so scan the first page of
+    // releases. This assumes a draft of a previous failed run is recent enough
+    // to be on page 1; older drafts need manual cleanup.
     const releases = await this.request<GitHubRelease[]>(
       "GET",
       "/releases?per_page=100",
@@ -234,14 +235,18 @@ export class GitHub {
         {
           headers: { "content-type": getMimeTypeByFileName(asset) || "application/octet-stream" },
           body: await readFile(asset),
+          // Uploads can take longer than regular API requests.
+          timeoutMs: 300_000,
         },
       );
       this.logger.debug(`Upload "${uploaded.name}" success, assetId: ${uploaded.id}`);
       return uploaded;
     }
     catch (error) {
-      if (error instanceof GitHubApiError && error.status === 422 && error.message.includes("immutable release"))
+      if (error instanceof GitHubApiError && error.status === 422) {
+        this.logger.error(`Uploading "${assetName}" to release ${releaseID} was rejected with status 422, the release may be immutable.`);
         this.logImmutableHint();
+      }
       throw error;
     }
   }
@@ -286,9 +291,7 @@ export class GitHub {
     }
 
     if (release.immutable) {
-      this.logger.error(
-        `The release "${updater}" is immutable, so \`update.json\` cannot be uploaded to it.`,
-      );
+      this.logger.error(`The release "${updater}" is immutable, so \`update.json\` cannot be uploaded to it.`);
       this.logImmutableHint();
       throw new Error(`Unable to update the immutable release "${updater}".`);
     }
@@ -320,7 +323,12 @@ export class GitHub {
   private async request<T>(
     method: "GET" | "POST" | "PATCH" | "DELETE",
     urlOrPath: string,
-    { json, body: initBody, headers: initHeaders }: { json?: unknown; body?: BodyInit; headers?: HeadersInit } = {},
+    { json, body: initBody, headers: initHeaders, timeoutMs = 30_000 }: {
+      json?: unknown;
+      body?: BodyInit;
+      headers?: HeadersInit;
+      timeoutMs?: number;
+    } = {},
   ): Promise<T> {
     const url = urlOrPath.startsWith("http")
       ? urlOrPath
@@ -337,7 +345,12 @@ export class GitHub {
       body = JSON.stringify(json);
     }
 
-    const response = await fetch(url, { method, headers, body });
+    const response = await fetch(url, {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
 
     if (!response.ok) {
       const error = await response.json()
