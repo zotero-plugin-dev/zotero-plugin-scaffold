@@ -209,6 +209,7 @@ export class GitHub {
         `/releases/${releaseID}/assets?name=${encodeURIComponent(assetName)}`,
         {
           method: "POST",
+          baseURL: "https://uploads.github.com",
           contentType: getMimeTypeByFileName(asset) || "application/octet-stream",
           body: await readFile(asset),
           // Uploads can take longer than regular API requests.
@@ -282,11 +283,14 @@ export class GitHub {
     endpoint: string,
     {
       method = "GET",
+      baseURL = "https://api.github.com",
       body,
       contentType = "application/json",
       timeout = 30_000,
     }: {
       method?: "GET" | "POST" | "PATCH" | "DELETE";
+      /** Base URL for the request, defaults to the REST API host. */
+      baseURL?: string;
       /**
        * Request body. Serialized as JSON when `contentType` is `application/json`
        * (the default); otherwise passed as-is.
@@ -298,7 +302,7 @@ export class GitHub {
       timeout?: number;
     } = {},
   ): Promise<T> {
-    const url = `https://api.github.com/repos/${this.remote.owner}/${this.remote.repo}${endpoint}`;
+    const url = `${baseURL}/repos/${this.remote.owner}/${this.remote.repo}${endpoint}`;
 
     const headers = new Headers();
     headers.set("Authorization", `Bearer ${this.token}`);
