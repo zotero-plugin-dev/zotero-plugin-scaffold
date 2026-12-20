@@ -292,8 +292,8 @@ export class GitHub {
       /** Base URL for the request, defaults to the REST API host. */
       baseURL?: string;
       /**
-       * Request body. Serialized as JSON when `contentType` is `application/json`
-       * (the default); otherwise passed as-is.
+       * Request body. Plain objects are serialized as JSON when `contentType` is
+       * `application/json` (the default); other bodies are passed as-is.
        */
       body?: BodyInit | Record<string, unknown>;
       /** Content-Type of `body`, defaults to `application/json`. */
@@ -313,7 +313,10 @@ export class GitHub {
     let requestBody: BodyInit | undefined;
     if (body !== undefined) {
       headers.set("Content-Type", contentType);
-      requestBody = contentType === "application/json"
+      const isPlainObject = typeof body === "object"
+        && body !== null
+        && Object.getPrototypeOf(body) === Object.prototype;
+      requestBody = contentType === "application/json" && isPlainObject
         ? JSON.stringify(body)
         : body as BodyInit;
     }

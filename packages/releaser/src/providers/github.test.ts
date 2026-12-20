@@ -40,6 +40,7 @@ function createFetchStub(options: FetchStubOptions = {}) {
   const updated: Record<string, unknown>[] = [];
   const deleted: number[] = [];
   const uploaded: string[] = [];
+  const uploads: { name: string; contentType: string | null; body: unknown }[] = [];
 
   const fetch = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     let inputUrl: string;
@@ -66,6 +67,11 @@ function createFetchStub(options: FetchStubOptions = {}) {
       const name = url.searchParams.get("name") ?? "";
       calls.push(`upload:${name}`);
       uploaded.push(name);
+      uploads.push({
+        name,
+        contentType: new Headers(init.headers).get("content-type"),
+        body: init.body,
+      });
       return jsonResponse({ id: 11, name }, 201);
     }
 
@@ -129,6 +135,7 @@ function createFetchStub(options: FetchStubOptions = {}) {
     fetch,
     updated,
     uploaded,
+    uploads,
   };
 }
 
@@ -299,6 +306,10 @@ describe("releaser/github", () => {
         "upload:update.json",
       ]);
       expect(stub.calls.at(-1)).toBe("update:10:draft=false:prerelease=true");
+      for (const upload of stub.uploads) {
+        expect(upload.contentType).toBe("application/json");
+        expect(new TextDecoder().decode(upload.body as Uint8Array)).toBe("{}");
+      }
     });
 
     it("replaces the manifests of a mutable manifest release", async () => {
