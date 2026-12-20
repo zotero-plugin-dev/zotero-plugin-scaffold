@@ -119,13 +119,13 @@ export class GitHub {
   async findReleaseByTag(tag: string): Promise<GitHubRelease | undefined> {
     try {
       const release = await this.request<GitHubRelease>(`/releases/tags/${encodeURIComponent(tag)}`);
-      this.logger.debug(`Found release with tag "${tag}", id=${release.id}, immutable=${release.immutable}.`);
+      this.logger.debug(`Found release with tag "${tag}", id=${release.id}.`);
       return release;
     }
     catch (error) {
       if (!(error instanceof GitHubApiError && error.status === 404))
         throw error;
-      this.logger.debug(`Release with tag "${tag}" not found, trying draft releases.`);
+      this.logger.debug(`Release with tag "${tag}" not found, checking draft releases.`);
     }
 
     // Drafts are not returned by the tag endpoint, so scan the first page of
@@ -146,13 +146,13 @@ export class GitHub {
     body: string;
     prerelease: boolean;
   }): Promise<GitHubRelease> {
-    this.logger.debug("Creating release...");
+    this.logger.debug(`Creating draft release "${options.tag_name}"...`);
     this.logger.debug(options);
     const release = await this.request<GitHubRelease>("/releases", {
       method: "POST",
       body: { ...options, draft: true },
     });
-    this.logger.debug(`Create release "${release.tag_name}" success, id: ${release.id}.`);
+    this.logger.debug(`Created draft release "${release.tag_name}", id=${release.id}.`);
     return release;
   }
 
@@ -177,7 +177,7 @@ export class GitHub {
       method: "PATCH",
       body: { ...options },
     });
-    this.logger.debug(`Update release ${releaseID} success, immutable=${release.immutable}.`);
+    this.logger.debug(`Updated release ${releaseID}.`);
     return release;
   }
 
@@ -194,7 +194,7 @@ export class GitHub {
       .find(asset => asset.name === assetName);
 
     if (existing) {
-      this.logger.debug(`Deleting existed asset "${assetName}" (id: ${existing.id}) in release ${releaseID}...`);
+      this.logger.debug(`Deleting existing asset "${assetName}" (id=${existing.id}) from release ${releaseID}...`);
       await this.request<void>(`/releases/assets/${existing.id}`, { method: "DELETE" });
     }
 
@@ -203,7 +203,7 @@ export class GitHub {
 
   async uploadAsset(releaseID: number, asset: string): Promise<{ id: number }> {
     const assetName = basename(asset);
-    this.logger.debug(`Uploading ${assetName} to release ${releaseID}`);
+    this.logger.debug(`Uploading "${assetName}" to release ${releaseID}...`);
     try {
       const uploaded = await this.request<GitHubReleaseAsset>(
         `/releases/${releaseID}/assets?name=${encodeURIComponent(assetName)}`,
@@ -215,7 +215,7 @@ export class GitHub {
           timeout: 300_000,
         },
       );
-      this.logger.debug(`Upload "${uploaded.name}" success, assetId: ${uploaded.id}`);
+      this.logger.debug(`Uploaded "${uploaded.name}", assetId=${uploaded.id}.`);
       return uploaded;
     }
     catch (error) {
@@ -230,7 +230,7 @@ export class GitHub {
   async refreshUpdateManifest(): Promise<void> {
     const updater = this.ctx.config.release.github.updater;
     if (!updater) {
-      this.logger.debug(`Skip refresh update.json because release.github.updater = false`);
+      this.logger.debug("Skipping update manifest refresh because release.github.updater = false.");
       return;
     }
 
