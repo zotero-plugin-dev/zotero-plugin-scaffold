@@ -19,7 +19,7 @@ interface AssetStub {
 }
 
 interface FetchStubOptions {
-  /** The release returned by `getReleaseByTag`, or undefined to simulate a 404. */
+  /** The release returned by the tag lookup, or undefined to simulate a 404. */
   releaseByTag?: ReleaseStub;
   /** Releases returned by `listReleases`, e.g. an unfinished draft. */
   releases?: ReleaseStub[];
@@ -219,7 +219,7 @@ describe("releaser/github", () => {
         prerelease: true,
         draft: true,
       }));
-      expect(stub.updated[0]).not.toHaveProperty("make_latest");
+      expect(stub.updated[0]).toMatchObject({ make_latest: "false" });
     });
 
     it("reuses an unfinished draft release instead of creating a new one", async () => {

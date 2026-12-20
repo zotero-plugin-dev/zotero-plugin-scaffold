@@ -22,26 +22,6 @@ interface GitHubReleaseAsset {
   name: string;
 }
 
-interface CreateReleaseOptions {
-  tag_name: string;
-  name: string;
-  body: string;
-  prerelease: boolean;
-}
-
-interface GitHubRequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
-  /**
-   * Request body. Serialized as JSON when `contentType` is `application/json`
-   * (the default); otherwise passed as-is.
-   */
-  body?: BodyInit | Record<string, unknown>;
-  /** Content-Type of `body`, defaults to `application/json`. */
-  contentType?: string;
-  /** Request timeout in milliseconds. */
-  timeout?: number;
-}
-
 class GitHubApiError extends Error {
   status: number;
 
@@ -94,10 +74,17 @@ export class GitHub {
     const tag = this.versionTag;
     const assetName = `${xpiName}.xpi`;
     const assetPath = join(dist, assetName);
+    const prerelease = version.includes("-");
 
-    let release = await this.findReleaseByTag(tag);
+    const release = await this.findReleaseByTag(tag)
+      ?? await this.createDraftRelease({
+        tag_name: tag,
+        name: `Release v${version}`,
+        body: this.ctx.config.release.github.releaseNote(this.ctx),
+        prerelease,
+      });
 
-    if (release && !release.draft) {
+    if (!release.draft) {
       const publishedAssets = await this.listAssets(release.id);
       if (publishedAssets.some(asset => asset.name === assetName)) {
         this.logger.warn(`Release "${tag}" already contains "${assetName}", skip uploading the XPI.`);
@@ -111,56 +98,35 @@ export class GitHub {
       }
     }
 
-    if (!release) {
-      this.logger.debug(`Creating draft release "${tag}"...`);
-      release = await this.createRelease({
-        tag_name: tag,
-        name: `Release v${version}`,
-        body: this.ctx.config.release.github.releaseNote(this.ctx),
-        prerelease: version.includes("-"),
-      });
-    }
-
     await this.replaceAsset(release.id, assetPath);
 
     if (release.draft) {
       this.logger.debug(`Publishing release "${tag}"...`);
-      const published = await this.publishRelease(release.id, {
-        prerelease: version.includes("-"),
-        makeLatest: true,
+      await this.updateRelease(release.id, {
+        draft: false,
+        prerelease,
+        make_latest: prerelease ? "false" : "true",
       });
-      if (published.immutable)
-        this.logger.debug(`Release "${tag}" is immutable and covered by a release attestation.`);
-    }
-  }
-
-  async getReleaseByTag(tag: string): Promise<GitHubRelease | undefined> {
-    try {
-      const release = await this.request<GitHubRelease>(
-        `/releases/tags/${encodeURIComponent(tag)}`,
-      );
-      this.logger.debug(`Found release with tag "${tag}", id=${release.id}, immutable=${release.immutable}.`);
-      return release;
-    }
-    catch (error) {
-      if (error instanceof GitHubApiError && error.status === 404) {
-        this.logger.debug(`Release with tag "${tag}" not found.`);
-        return undefined;
-      }
-      throw error;
     }
   }
 
   /**
    * Find the release with the given tag, including drafts.
    *
-   * `getReleaseByTag` does not return drafts, but a draft keeps the tag name it
+   * The tag endpoint does not return drafts, but a draft keeps the tag name it
    * will use once published, so it must be reused to retry a failed release.
    */
   async findReleaseByTag(tag: string): Promise<GitHubRelease | undefined> {
-    const published = await this.getReleaseByTag(tag);
-    if (published)
-      return published;
+    try {
+      const release = await this.request<GitHubRelease>(`/releases/tags/${encodeURIComponent(tag)}`);
+      this.logger.debug(`Found release with tag "${tag}", id=${release.id}, immutable=${release.immutable}.`);
+      return release;
+    }
+    catch (error) {
+      if (!(error instanceof GitHubApiError && error.status === 404))
+        throw error;
+      this.logger.debug(`Release with tag "${tag}" not found, trying draft releases.`);
+    }
 
     // Drafts are not returned by the tag endpoint, so scan the first page of
     // releases. This assumes a draft of a previous failed run is recent enough
@@ -174,7 +140,12 @@ export class GitHub {
     return draft;
   }
 
-  async createRelease(options: CreateReleaseOptions): Promise<GitHubRelease> {
+  async createDraftRelease(options: {
+    tag_name: string;
+    name: string;
+    body: string;
+    prerelease: boolean;
+  }): Promise<GitHubRelease> {
     this.logger.debug("Creating release...");
     this.logger.debug(options);
     const release = await this.request<GitHubRelease>("/releases", {
@@ -186,29 +157,27 @@ export class GitHub {
   }
 
   /**
-   * Publish a draft release.
+   * Update a release.
    *
    * For repositories with immutable releases enabled, the release becomes
    * immutable as soon as it is published, so all assets must be uploaded before.
    */
-  async publishRelease(
+  async updateRelease(
     releaseID: number,
-    options: { prerelease: boolean; makeLatest?: boolean },
+    options: {
+      draft?: boolean;
+      prerelease?: boolean;
+      make_latest?: "true" | "false" | "legacy";
+      name?: string;
+      body?: string;
+    },
   ): Promise<GitHubRelease> {
-    const { prerelease, makeLatest = false } = options;
-    this.logger.debug(`Publishing release ${releaseID} (prerelease=${prerelease}, makeLatest=${makeLatest})...`);
+    this.logger.debug(`Updating release ${releaseID}...`);
     const release = await this.request<GitHubRelease>(`/releases/${releaseID}`, {
       method: "PATCH",
-      body: {
-        draft: false,
-        prerelease,
-        // Drafts and prereleases cannot be marked as the latest release.
-        ...(makeLatest && !prerelease
-          ? { make_latest: "true" }
-          : {}),
-      },
+      body: { ...options },
     });
-    this.logger.debug(`Publish release ${releaseID} success, immutable=${release.immutable}.`);
+    this.logger.debug(`Update release ${releaseID} success, immutable=${release.immutable}.`);
     return release;
   }
 
@@ -270,67 +239,64 @@ export class GitHub {
     const manifests = (await glob(`${dist}/update*.json`))
       .map(p => basename(p));
 
-    const release = await this.findReleaseByTag(updater);
+    const description = [
+      `This release is used to host \`update.json\`, please do not delete or modify it!`,
+      `Updated in UTC ${new Date().toISOString()} for version ${this.ctx.version}`,
+    ]
+      .join("\n");
 
-    // Create the manifest release as a draft and publish it after the manifests
-    // are uploaded, so that a failed upload does not leave an empty release.
-    if (!release || release.draft) {
-      const draft = release ?? await this.createRelease({
+    const release = await this.findReleaseByTag(updater)
+      ?? await this.createDraftRelease({
         tag_name: updater,
         name: "Release Manifest",
-        body: this.manifestBody,
+        body: description,
         prerelease: true,
       });
 
-      for (const manifest of manifests)
-        await this.replaceAsset(draft.id, join(dist, manifest));
-
-      const published = await this.publishRelease(draft.id, { prerelease: true });
-
-      if (published.immutable) {
-        this.logger.warn(
-          `The release "${updater}" was published as an immutable release, so \`update.json\` cannot be updated in it by the next release. `
-          + `Create this release while immutable releases are disabled, then enable immutability.`,
-        );
-      }
-
-      return;
-    }
-
-    if (release.immutable) {
+    if (!release.draft && release.immutable) {
       this.logger.error(`The release "${updater}" is immutable, so \`update.json\` cannot be uploaded to it.`);
       this.logImmutableHint();
       throw new Error(`Unable to update the immutable release "${updater}".`);
     }
 
-    const existedAssets = await this.listAssets(release.id);
-
-    for (const manifest of manifests) {
-      const existedAsset = existedAssets.find(asset => asset.name === manifest);
-      if (!existedAsset)
-        continue;
-
-      this.logger.debug(`Delete existed asset ${manifest} in release ${updater}`);
-      await this.request<void>(`/releases/assets/${existedAsset.id}`, { method: "DELETE" });
-    }
-
     for (const manifest of manifests)
-      await this.uploadAsset(release.id, join(dist, manifest));
+      await this.replaceAsset(release.id, join(dist, manifest));
 
-    await this.request<GitHubRelease>(`/releases/${release.id}`, {
-      method: "PATCH",
-      body: {
-        name: "Release Manifest",
-        body: this.manifestBody,
-        prerelease: true,
-        make_latest: "false",
-      },
+    const updated = await this.updateRelease(release.id, {
+      draft: false,
+      name: "Release Manifest",
+      body: description,
+      prerelease: true,
+      make_latest: "false",
     });
+
+    if (release.draft && updated.immutable) {
+      this.logger.warn(
+        `The release "${updater}" was published as an immutable release, so \`update.json\` cannot be updated in it by the next release. `
+        + `Create this release while immutable releases are disabled, then enable immutability.`,
+      );
+    }
   }
 
   private async request<T>(
     endpoint: string,
-    { method = "GET", body, contentType = "application/json", timeout = 30_000 }: GitHubRequestOptions = {},
+    {
+      method = "GET",
+      body,
+      contentType = "application/json",
+      timeout = 30_000,
+    }: {
+      method?: "GET" | "POST" | "PATCH" | "DELETE";
+      /**
+       * Request body. Serialized as JSON when `contentType` is `application/json`
+       * (the default); otherwise passed as-is.
+       */
+      body?: BodyInit | Record<string, unknown>;
+      /** Content-Type of `body`, defaults to `application/json`. */
+      contentType?: string;
+      /** Request timeout in milliseconds. */
+      timeout?: number;
+    } = {},
   ): Promise<T> {
     const url = `https://api.github.com/repos/${this.remote.owner}/${this.remote.repo}${endpoint}`;
 
@@ -387,10 +353,6 @@ export class GitHub {
   get versionTag(): string {
     return this.ctx.tag
       ?? this.ctx.config.release.bumpp.tag.replaceAll("%s", this.ctx.version);
-  }
-
-  get manifestBody(): string {
-    return `This release is used to host \`update.json\`, please do not delete or modify it! \n Updated in UTC ${new Date().toISOString()} for version ${this.ctx.version}`;
   }
 
   /**
