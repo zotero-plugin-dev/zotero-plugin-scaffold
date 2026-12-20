@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import process from "node:process";
 import { getMimeTypeByFileName } from "@zotero-plugin/utils";
+import { isPlainObject } from "es-toolkit";
 import { glob, globSync } from "tinyglobby";
 import { isEnabled } from "../config.js";
 
@@ -313,10 +314,7 @@ export class GitHub {
     let requestBody: BodyInit | undefined;
     if (body !== undefined) {
       headers.set("Content-Type", contentType);
-      const isPlainObject = typeof body === "object"
-        && body !== null
-        && Object.getPrototypeOf(body) === Object.prototype;
-      requestBody = contentType === "application/json" && isPlainObject
+      requestBody = isPlainObject(body)
         ? JSON.stringify(body)
         : body as BodyInit;
     }
