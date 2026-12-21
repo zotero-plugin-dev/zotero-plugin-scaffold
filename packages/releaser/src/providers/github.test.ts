@@ -1,4 +1,3 @@
-import type { Octokit } from "@octokit/rest";
 import type { ReleaseContext } from "../types.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,8 +18,8 @@ interface AssetStub {
   name: string;
 }
 
-interface OctokitStubOptions {
-  /** The release returned by `getReleaseByTag`, or undefined to simulate a 404. */
+interface FetchStubOptions {
+  /** The release returned by the tag lookup, or undefined to simulate a 404. */
   releaseByTag?: ReleaseStub;
   /** Releases returned by `listReleases`, e.g. an unfinished draft. */
   releases?: ReleaseStub[];
@@ -28,84 +27,115 @@ interface OctokitStubOptions {
   assets?: AssetStub[];
 }
 
-function createOctokitStub(options: OctokitStubOptions = {}) {
-  const calls: string[] = [];
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
 
-  const createRelease = vi.fn(async (params: { tag_name: string; draft?: boolean; prerelease?: boolean }) => {
-    calls.push(`create:${params.tag_name}:draft=${params.draft}`);
-    return {
-      status: 201,
-      data: {
+function createFetchStub(options: FetchStubOptions = {}) {
+  const calls: string[] = [];
+  const created: Record<string, unknown>[] = [];
+  const updated: Record<string, unknown>[] = [];
+  const deleted: number[] = [];
+  const uploaded: string[] = [];
+  const uploads: { name: string; contentType: string | null; body: unknown }[] = [];
+
+  const fetch = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
+    let inputUrl: string;
+    if (typeof input === "string")
+      inputUrl = input;
+    else if (input instanceof URL)
+      inputUrl = input.href;
+    else
+      inputUrl = input.url;
+    const url = new URL(inputUrl);
+    const method = init.method ?? "GET";
+    const pathname = url.pathname;
+    const isUpload = method === "POST" && /^\/repos\/[^/]+\/[^/]+\/releases\/\d+\/assets$/.test(pathname);
+    const expectedHost = isUpload ? "uploads.github.com" : "api.github.com";
+    if (url.hostname !== expectedHost)
+      throw new Error(`Unexpected host: ${url.hostname}`);
+    const body = typeof init.body === "string"
+      ? JSON.parse(init.body) as Record<string, unknown>
+      : undefined;
+
+    const releasesPath = /^\/repos\/[^/]+\/[^/]+\/releases$/;
+
+    if (method === "POST" && /^\/repos\/[^/]+\/[^/]+\/releases\/\d+\/assets$/.test(pathname)) {
+      const name = url.searchParams.get("name") ?? "";
+      calls.push(`upload:${name}`);
+      uploaded.push(name);
+      uploads.push({
+        name,
+        contentType: new Headers(init.headers).get("content-type"),
+        body: init.body,
+      });
+      return jsonResponse({ id: 11, name }, 201);
+    }
+
+    const tagMatch = pathname.match(/^\/repos\/[^/]+\/[^/]+\/releases\/tags\/(.+)$/);
+    if (method === "GET" && tagMatch) {
+      if (options.releaseByTag)
+        return jsonResponse(options.releaseByTag);
+      return jsonResponse({ message: "Not Found" }, 404);
+    }
+
+    if (method === "GET" && releasesPath.test(pathname))
+      return jsonResponse(options.releases ?? []);
+
+    if (method === "GET" && /^\/repos\/[^/]+\/[^/]+\/releases\/\d+\/assets$/.test(pathname))
+      return jsonResponse(options.assets ?? []);
+
+    if (method === "POST" && releasesPath.test(pathname)) {
+      const params = body ?? {};
+      calls.push(`create:${String(params.tag_name)}:draft=${String(params.draft)}`);
+      created.push(params);
+      return jsonResponse({
         id: 10,
         tag_name: params.tag_name,
         draft: params.draft ?? false,
         prerelease: params.prerelease ?? false,
         immutable: false,
         assets: [],
-      },
-    };
-  });
+      }, 201);
+    }
 
-  const uploadReleaseAsset = vi.fn(async (params: { name: string }) => {
-    calls.push(`upload:${params.name}`);
-    return {
-      data: { id: 11, name: params.name },
-    };
-  });
-
-  const updateRelease = vi.fn(async (params: { release_id: number; draft?: boolean; prerelease?: boolean }) => {
-    calls.push(`update:${params.release_id}:draft=${params.draft}:prerelease=${params.prerelease}`);
-    return {
-      data: {
-        id: params.release_id,
+    const releaseMatch = pathname.match(/^\/repos\/[^/]+\/[^/]+\/releases\/(\d+)$/);
+    if (method === "PATCH" && releaseMatch) {
+      const id = Number(releaseMatch[1]);
+      const params = body ?? {};
+      calls.push(`update:${id}:draft=${String(params.draft)}:prerelease=${String(params.prerelease)}`);
+      updated.push({ ...params, release_id: id });
+      return jsonResponse({
+        id,
         draft: params.draft ?? false,
         prerelease: params.prerelease ?? false,
         immutable: params.draft === false,
         assets: [],
-      },
-    };
+      });
+    }
+
+    const assetMatch = pathname.match(/^\/repos\/[^/]+\/[^/]+\/releases\/assets\/(\d+)$/);
+    if (method === "DELETE" && assetMatch) {
+      const id = Number(assetMatch[1]);
+      calls.push(`delete-asset:${id}`);
+      deleted.push(id);
+      return new Response(null, { status: 204 });
+    }
+
+    throw new Error(`Unexpected request: ${method} ${url.href}`);
   });
-
-  const deleteReleaseAsset = vi.fn(async (params: { asset_id: number }) => {
-    calls.push(`delete-asset:${params.asset_id}`);
-    return { data: undefined };
-  });
-
-  const getReleaseByTag = vi.fn(async () => {
-    if (options.releaseByTag)
-      return { status: 200, data: options.releaseByTag };
-    throw Object.assign(new Error("Not Found"), { status: 404 });
-  });
-
-  const listReleases = vi.fn(async () => ({ data: options.releases ?? [] }));
-  const listReleaseAssets = vi.fn(async () => ({ data: options.assets ?? [] }));
-
-  const client = {
-    rest: {
-      repos: {
-        createRelease,
-        deleteReleaseAsset,
-        getReleaseByTag,
-        listReleaseAssets,
-        listReleases,
-        updateRelease,
-        uploadReleaseAsset,
-      },
-    },
-    paginate: vi.fn(async (fn: (params: unknown) => Promise<{ data: unknown[] }>, params: unknown) => {
-      return (await fn(params)).data;
-    }),
-  };
 
   return {
     calls,
-    client: client as unknown as Octokit,
-    createRelease,
-    deleteReleaseAsset,
-    getReleaseByTag,
-    listReleaseAssets,
-    updateRelease,
-    uploadReleaseAsset,
+    created,
+    deleted,
+    fetch,
+    updated,
+    uploaded,
+    uploads,
   };
 }
 
@@ -113,9 +143,11 @@ const originalToken = process.env.GITHUB_TOKEN;
 const tempDirs: string[] = [];
 
 async function createReleaser(
-  stub: ReturnType<typeof createOctokitStub>,
+  stub: ReturnType<typeof createFetchStub>,
   overrides: { version?: string } = {},
 ): Promise<GitHub> {
+  vi.stubGlobal("fetch", stub.fetch);
+
   const dist = await mkdtemp(join(tmpdir(), "scaffold-releaser-"));
   tempDirs.push(dist);
   await writeFile(join(dist, "my-plugin.xpi"), "xpi");
@@ -140,9 +172,7 @@ async function createReleaser(
     },
   } as unknown as ReleaseContext;
 
-  const releaser = new GitHub(ctx);
-  releaser.client = stub.client;
-  return releaser;
+  return new GitHub(ctx);
 }
 
 describe("releaser/github", () => {
@@ -153,6 +183,7 @@ describe("releaser/github", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
   });
@@ -166,7 +197,7 @@ describe("releaser/github", () => {
 
   describe("uploadXPI", () => {
     it("creates a draft, uploads the XPI, then publishes the release", async () => {
-      const stub = createOctokitStub();
+      const stub = createFetchStub();
       const releaser = await createReleaser(stub);
 
       await releaser.uploadXPI();
@@ -176,32 +207,32 @@ describe("releaser/github", () => {
         "upload:my-plugin.xpi",
         "update:10:draft=false:prerelease=false",
       ]);
-      expect(stub.createRelease).toHaveBeenCalledWith(expect.objectContaining({
+      expect(stub.created[0]).toEqual(expect.objectContaining({
         tag_name: "v1.2.3",
         draft: true,
         prerelease: false,
       }));
-      expect(stub.updateRelease.mock.calls[0][0]).toMatchObject({
+      expect(stub.updated[0]).toMatchObject({
         draft: false,
         make_latest: "true",
       });
     });
 
     it("does not mark a prerelease as latest", async () => {
-      const stub = createOctokitStub();
+      const stub = createFetchStub();
       const releaser = await createReleaser(stub, { version: "1.3.0-beta.1" });
 
       await releaser.uploadXPI();
 
-      expect(stub.createRelease).toHaveBeenCalledWith(expect.objectContaining({
+      expect(stub.created[0]).toEqual(expect.objectContaining({
         prerelease: true,
         draft: true,
       }));
-      expect(stub.updateRelease.mock.calls[0][0]).not.toHaveProperty("make_latest");
+      expect(stub.updated[0]).toMatchObject({ make_latest: "false" });
     });
 
     it("reuses an unfinished draft release instead of creating a new one", async () => {
-      const stub = createOctokitStub({
+      const stub = createFetchStub({
         releases: [
           { id: 12, draft: true, tag_name: "v1.2.3" },
         ],
@@ -213,7 +244,7 @@ describe("releaser/github", () => {
 
       await releaser.uploadXPI();
 
-      expect(stub.createRelease).not.toHaveBeenCalled();
+      expect(stub.created).toHaveLength(0);
       expect(stub.calls).toEqual([
         "delete-asset:13",
         "upload:my-plugin.xpi",
@@ -222,7 +253,7 @@ describe("releaser/github", () => {
     });
 
     it("skips uploading when the published release already has the XPI", async () => {
-      const stub = createOctokitStub({
+      const stub = createFetchStub({
         releaseByTag: { id: 5, draft: false, immutable: true },
         assets: [
           { id: 6, name: "my-plugin.xpi" },
@@ -236,7 +267,7 @@ describe("releaser/github", () => {
     });
 
     it("uploads to a mutable published release, e.g. released before enabling immutability", async () => {
-      const stub = createOctokitStub({
+      const stub = createFetchStub({
         releaseByTag: { id: 5, draft: false, immutable: false },
       });
       const releaser = await createReleaser(stub);
@@ -244,11 +275,11 @@ describe("releaser/github", () => {
       await releaser.uploadXPI();
 
       expect(stub.calls).toEqual(["upload:my-plugin.xpi"]);
-      expect(stub.createRelease).not.toHaveBeenCalled();
+      expect(stub.created).toHaveLength(0);
     });
 
     it("throws when the immutable release has no XPI", async () => {
-      const stub = createOctokitStub({
+      const stub = createFetchStub({
         releaseByTag: { id: 5, draft: false, immutable: true },
       });
       const releaser = await createReleaser(stub);
@@ -260,12 +291,12 @@ describe("releaser/github", () => {
 
   describe("refreshUpdateManifest", () => {
     it("creates the manifest release as a draft and publishes it after uploading", async () => {
-      const stub = createOctokitStub();
+      const stub = createFetchStub();
       const releaser = await createReleaser(stub);
 
       await releaser.refreshUpdateManifest();
 
-      expect(stub.createRelease).toHaveBeenCalledWith(expect.objectContaining({
+      expect(stub.created[0]).toEqual(expect.objectContaining({
         tag_name: "release",
         draft: true,
         prerelease: true,
@@ -275,10 +306,14 @@ describe("releaser/github", () => {
         "upload:update.json",
       ]);
       expect(stub.calls.at(-1)).toBe("update:10:draft=false:prerelease=true");
+      for (const upload of stub.uploads) {
+        expect(upload.contentType).toBe("application/json");
+        expect(new TextDecoder().decode(upload.body as Uint8Array)).toBe("{}");
+      }
     });
 
     it("replaces the manifests of a mutable manifest release", async () => {
-      const stub = createOctokitStub({
+      const stub = createFetchStub({
         releaseByTag: { id: 7, draft: false, immutable: false },
         assets: [
           { id: 8, name: "update.json" },
@@ -288,20 +323,19 @@ describe("releaser/github", () => {
 
       await releaser.refreshUpdateManifest();
 
-      expect(stub.deleteReleaseAsset).toHaveBeenCalledTimes(1);
-      expect(stub.deleteReleaseAsset).toHaveBeenCalledWith(expect.objectContaining({ asset_id: 8 }));
-      expect(stub.uploadReleaseAsset).toHaveBeenCalledTimes(2);
+      expect(stub.deleted).toEqual([8]);
+      expect(stub.uploaded).toHaveLength(2);
     });
 
     it("throws with a hint when the manifest release is immutable", async () => {
-      const stub = createOctokitStub({
+      const stub = createFetchStub({
         releaseByTag: { id: 7, draft: false, immutable: true },
       });
       const releaser = await createReleaser(stub);
 
       await expect(releaser.refreshUpdateManifest()).rejects.toThrow(/immutable release "release"/);
-      expect(stub.deleteReleaseAsset).not.toHaveBeenCalled();
-      expect(stub.uploadReleaseAsset).not.toHaveBeenCalled();
+      expect(stub.deleted).toHaveLength(0);
+      expect(stub.uploaded).toHaveLength(0);
     });
   });
 });
