@@ -1,4 +1,4 @@
-import type { ContextOf } from "./types.js";
+import type { ContextOf } from "./context.js";
 
 export interface Command {
   run: () => void | Promise<void>;

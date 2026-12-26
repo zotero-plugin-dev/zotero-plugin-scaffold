@@ -1,6 +1,6 @@
-import type { DeepPartial, DeepReadonly, Logger, LogLevelType, Merge } from "@zotero-plugin/utils";
+import type { DeepPartial, LogLevelType, Merge } from "@zotero-plugin/utils";
 import type { BuildOptions } from "esbuild";
-import type { Hookable } from "hookable";
+import type { ContextOf } from "./context.js";
 
 export interface Manifest {
   [key: string]: any;
@@ -269,29 +269,6 @@ export type ConfigTransform<
   templateData: TemplateData,
   pkgUser: UserPackageJson,
 ) => TPatch | void;
-
-export interface BaseContextFields {
-  pkgUser: UserPackageJson;
-  version: string;
-  templateData: TemplateData;
-  logger: Logger;
-
-  hooks: Hookable<any>;
-}
-
-/** A slice that contributes nothing, so that the default is a no-op. */
-type NoSlice = Record<never, never>;
-
-/**
- * Builds a command context from its resolved configuration slice and the
- * runtime fields it flattens onto the context, next to `version`.
- */
-export type ContextOf<
-  TResolvedConfig extends object = NoSlice,
-  TRuntime extends object = NoSlice,
-> = BaseContextFields & {
-  config: DeepReadonly<ResolvedBaseConfig & TResolvedConfig>;
-} & TRuntime;
 
 export interface DefineConfig {
   [key: string]: string;
