@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import net from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessagingClient } from "./rdp-client.js";
 import { findFreeTcpPort, RemoteFirefox } from "./remote-zotero.js";
 
@@ -10,6 +10,8 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) {
     await cleanup();
   }
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function startServer(
@@ -113,5 +115,51 @@ describe("remoteFirefox.connect", () => {
     expect(client.listenerCount("error")).toBeGreaterThan(0);
 
     remote.disconnect();
+  });
+
+  it("aborts before the first attempt when shouldAbort is true", async () => {
+    const remote = new RemoteFirefox();
+    const createClient = vi.spyOn(
+      remote as unknown as { createClient: () => MessagingClient },
+      "createClient",
+    );
+
+    await expect(remote.connect(6000, () => true)).rejects.toThrow(
+      "startup aborted",
+    );
+    expect(createClient).not.toHaveBeenCalled();
+  });
+
+  it("stops retrying when shouldAbort becomes true during a retry delay", async () => {
+    vi.useFakeTimers();
+    const remote = new RemoteFirefox();
+    let aborted = false;
+    const refused = Object.assign(new Error("connection refused"), {
+      code: "ECONNREFUSED",
+    });
+    const client = {
+      connect: vi.fn().mockRejectedValue(refused),
+      disconnect: vi.fn(),
+    } as unknown as MessagingClient;
+    const createClient = vi.spyOn(
+      remote as unknown as { createClient: () => MessagingClient },
+      "createClient",
+    ).mockReturnValue(client);
+
+    const connecting = remote.connect(6000, () => aborted);
+    const outcome = connecting.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    aborted = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    const error = await outcome;
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("startup aborted");
+    expect(client.connect).toHaveBeenCalledTimes(1);
+    expect(createClient).toHaveBeenCalledTimes(1);
   });
 });
