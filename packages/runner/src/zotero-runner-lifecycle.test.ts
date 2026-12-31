@@ -382,6 +382,89 @@ describe("zoteroRunner.close", () => {
       .toThrow("ZoteroRunner is closed");
     expect(existsSync(runDir)).toBe(false);
   });
+
+  it("resolves a best-effort close before startup verification and blocks restart", async () => {
+    const { runner, remote } = createRunner(join(root, "profile"));
+
+    const closing = runner.close();
+    expect(runner.close()).toBe(closing);
+    await expect(closing).resolves.toBeUndefined();
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+
+    await expect(runner.run()).rejects.toThrow("cannot be restarted after close()");
+  });
+
+  it("aborts an in-flight startup when close() is called, kills the launcher, and releases the lock", async () => {
+    const profilePath = join(root, "profile");
+    const { runner, remote } = createRunner(profilePath);
+    skipProfileSetup(runner);
+    let child: FakeChild | undefined;
+    spawnMock.mockImplementationOnce(() => {
+      child = queueChildEvent("spawn");
+      return child as unknown as ChildProcessWithoutNullStreams;
+    });
+    let closing: Promise<void> | undefined;
+    remote.connect.mockImplementationOnce(
+      async (_port: number, shouldAbort: () => boolean) => {
+        closing = runner.close();
+        await closing;
+        expect(shouldAbort()).toBe(true);
+        throw new Error("Zotero startup aborted");
+      },
+    );
+
+    await expect(runner.run()).rejects.toThrow("startup aborted");
+    if (!closing || !child)
+      throw new Error("close() was not called during startup");
+
+    await expect(closing).resolves.toBeUndefined();
+    expect(child.kill).toHaveBeenCalled();
+    expect(remote.reloadAddon).not.toHaveBeenCalled();
+    expect(remote.disconnect).toHaveBeenCalledTimes(2);
+    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
+    expect(runner.pid).toBeUndefined();
+  });
+
+  it("aborts between profile setup and launch when close() is called mid-setup", async () => {
+    const profilePath = join(root, "profile");
+    const { runner, remote } = createRunner(profilePath);
+    let closing: Promise<void> | undefined;
+    (runner as unknown as { setupProfile: () => Promise<void> }).setupProfile
+      = vi.fn().mockImplementation(async () => {
+        closing = runner.close();
+        await closing;
+      });
+
+    await expect(runner.run()).rejects.toThrow("Zotero startup aborted");
+    if (!closing)
+      throw new Error("close() was not called during setup");
+
+    await expect(closing).resolves.toBeUndefined();
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(remote.disconnect).toHaveBeenCalledTimes(2);
+    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
+  });
+
+  it("releases the lock without the doorbell when the verified pid is already dead", async () => {
+    const { remote, runDir, runner } = await startVerifiedRunner();
+    mockPidProbe(() => false);
+
+    await expect(runner.close()).resolves.toBeUndefined();
+
+    expect(remote.reloadAddon).not.toHaveBeenCalled();
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+    expect(existsSync(runDir)).toBe(false);
+  });
+
+  it("treats a failed doorbell as success once the verified pid has exited", async () => {
+    const { remote, runDir, runner } = await startVerifiedRunner();
+    mockPidProbe(() => false);
+    remote.reloadAddon.mockRejectedValueOnce(new Error("RDP connection dropped"));
+
+    await expect(runner.close()).resolves.toBeUndefined();
+
+    expect(existsSync(runDir)).toBe(false);
+  });
 });
 
 describe("zoteroRunner.waitForExit", () => {
