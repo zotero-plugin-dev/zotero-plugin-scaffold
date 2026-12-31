@@ -87,10 +87,16 @@ export class RemoteFirefox {
     return client;
   }
 
-  async connect(port: number): Promise<MessagingClient> {
+  async connect(
+    port: number,
+    shouldAbort?: () => boolean,
+  ): Promise<MessagingClient> {
     let lastError;
 
     for (const _ of Array.from({ length: MAX_RETRIES })) {
+      if (shouldAbort?.())
+        throw new Error("Zotero startup aborted");
+
       try {
         this.client = this.createClient();
         await this.client.connect(port);
@@ -99,6 +105,8 @@ export class RemoteFirefox {
       catch (error: any) {
         logger.debug("Failed to connecte to RDP client, retry...");
         if (isErrorWithCode("ECONNREFUSED", error)) {
+          if (shouldAbort?.())
+            throw new Error("Zotero startup aborted");
           await new Promise(resolve => setTimeout(resolve, RETRY_INTERVAL));
           lastError = error;
         }

@@ -5,5 +5,4 @@ export { ZoteroRunner } from "./zotero-runner.js";
 export type { ZoteroBinaryInfo, ZoteroChannel } from "./zotero/binary-locator.js";
 export { findZoteroBinary, validateZoteroBinary } from "./zotero/binary-locator.js";
 export { cleanupOldLogs } from "./zotero/log.js";
-export { isZoteroRunningByProfile, killZoteroByProfile } from "./zotero/process-control.js";
 export { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
