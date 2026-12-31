@@ -33,7 +33,7 @@ await runner.run();
 await runner.reloadAllPlugins();
 
 // Stop the Zotero instance started by this runner.
-runner.exit();
+await runner.close();
 ```
 
 ## License
