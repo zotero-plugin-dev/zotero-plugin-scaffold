@@ -6,7 +6,7 @@ import { createDevServer } from "./dev-server.js";
 const mocks = vi.hoisted(() => ({
   runner: {
     run: vi.fn(),
-    close: vi.fn(),
+    exit: vi.fn(),
     waitForExit: vi.fn(),
     reloadAllPlugins: vi.fn(),
   },
@@ -33,7 +33,7 @@ vi.mock("@zotero-plugin/zotero-runner", () => {
   class MockZoteroRunner {
     binaryInfo = { version: "7.0.0", channel: "release" };
     run = mocks.runner.run;
-    close = mocks.runner.close;
+    exit = mocks.runner.exit;
     waitForExit = mocks.runner.waitForExit;
     reloadAllPlugins = mocks.runner.reloadAllPlugins;
   }
@@ -102,7 +102,7 @@ describe("createDevServer", () => {
     mocks.watcher.close.mockResolvedValue(undefined);
 
     mocks.runner.run.mockResolvedValue(undefined);
-    mocks.runner.close.mockResolvedValue(undefined);
+    mocks.runner.exit.mockResolvedValue(undefined);
     mocks.runner.reloadAllPlugins.mockResolvedValue(undefined);
     mocks.runner.waitForExit.mockReturnValue(new Promise<void>(() => {}));
   });
@@ -120,7 +120,7 @@ describe("createDevServer", () => {
       const runnerError = new Error("runner close failed");
       const watcherError = new Error("watcher close failed");
       const builderError = new Error("builder dispose failed");
-      mocks.runner.close.mockRejectedValue(runnerError);
+      mocks.runner.exit.mockRejectedValue(runnerError);
       mocks.watcher.close.mockRejectedValue(watcherError);
       mocks.builder.dispose.mockRejectedValue(builderError);
 
@@ -128,7 +128,7 @@ describe("createDevServer", () => {
       await expect(disposePromise).rejects.toBe(runnerError);
       await expect(runPromise).resolves.toBeUndefined();
 
-      expect(mocks.runner.close).toHaveBeenCalledTimes(1);
+      expect(mocks.runner.exit).toHaveBeenCalledTimes(1);
       expect(mocks.watcher.close).toHaveBeenCalledTimes(1);
       expect(mocks.builder.dispose).toHaveBeenCalledTimes(1);
       expect(mocks.logger.error).toHaveBeenCalledTimes(3);
@@ -160,7 +160,7 @@ describe("createDevServer", () => {
       await first;
 
       expect(server.dispose()).toBe(first);
-      expect(mocks.runner.close).toHaveBeenCalledTimes(1);
+      expect(mocks.runner.exit).toHaveBeenCalledTimes(1);
       expect(mocks.builder.dispose).toHaveBeenCalledTimes(1);
       expect(process.exitCode).toBeUndefined();
     });
@@ -178,7 +178,7 @@ describe("createDevServer", () => {
       await expect(runPromise).resolves.toBeUndefined();
 
       expect(mocks.logger.info).toHaveBeenCalledWith("Zotero terminated.");
-      expect(mocks.runner.close).toHaveBeenCalledTimes(1);
+      expect(mocks.runner.exit).toHaveBeenCalledTimes(1);
       expect(mocks.watcher.close).toHaveBeenCalledTimes(1);
       expect(mocks.builder.dispose).toHaveBeenCalledTimes(1);
       expect(process.exitCode).toBeUndefined();
@@ -197,7 +197,7 @@ describe("createDevServer", () => {
 
       expect(process.exitCode).toBe(1);
       expect(mocks.logger.error).toHaveBeenCalledWith(error);
-      expect(mocks.runner.close).toHaveBeenCalledTimes(1);
+      expect(mocks.runner.exit).toHaveBeenCalledTimes(1);
       expect(mocks.watcher.close).toHaveBeenCalledTimes(1);
       expect(mocks.builder.dispose).toHaveBeenCalledTimes(1);
     });
@@ -216,7 +216,7 @@ describe("createDevServer", () => {
 
       expect(process.exitCode).toBe(1);
       expect(mocks.logger.error).toHaveBeenCalledWith(error);
-      expect(mocks.runner.close).toHaveBeenCalledTimes(1);
+      expect(mocks.runner.exit).toHaveBeenCalledTimes(1);
       expect(mocks.watcher.close).toHaveBeenCalledTimes(1);
       expect(mocks.builder.dispose).toHaveBeenCalledTimes(1);
     });
@@ -252,7 +252,7 @@ describe("createDevServer", () => {
 
       await expect(disposePromise).resolves.toBeUndefined();
       await expect(runPromise).resolves.toBeUndefined();
-      expect(mocks.runner.close).toHaveBeenCalledTimes(1);
+      expect(mocks.runner.exit).toHaveBeenCalledTimes(1);
       expect(mocks.runner.waitForExit).not.toHaveBeenCalled();
       expect(mocks.watch).not.toHaveBeenCalled();
     });

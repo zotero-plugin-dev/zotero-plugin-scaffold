@@ -70,7 +70,7 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
           process.exitCode = 1;
 
         const results = await Promise.allSettled([
-          zotero.close(),
+          zotero.exit(),
           watcher?.close(),
           testBundler.dispose(),
           builder.dispose(),

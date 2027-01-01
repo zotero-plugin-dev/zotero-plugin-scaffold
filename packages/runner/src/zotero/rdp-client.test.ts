@@ -100,6 +100,28 @@ describe("messagingClient.connect", () => {
 
     client.disconnect();
   });
+
+  it("treats evaluationResult as an unsolicited event", async () => {
+    const port = await startServer((socket) => {
+      socket.write(encodeRdpMessage({ from: "console1", type: "evaluationResult" }));
+    });
+
+    const client = new MessagingClient();
+    const errors: Error[] = [];
+    const events: any[] = [];
+    client.on("error", (error: Error) => errors.push(error));
+    client.on("unsolicited-event", event => events.push(event));
+
+    await client.connect(port);
+
+    await expect
+      .poll(() => events.length, { timeout: 5000 })
+      .toBeGreaterThan(0);
+    expect(events[0]).toEqual({ from: "console1", type: "evaluationResult" });
+    expect(errors).toEqual([]);
+
+    client.disconnect();
+  });
 });
 
 describe("remoteFirefox.connect", () => {
@@ -161,5 +183,99 @@ describe("remoteFirefox.connect", () => {
     expect((error as Error).message).toContain("startup aborted");
     expect(client.connect).toHaveBeenCalledTimes(1);
     expect(createClient).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("remoteFirefox main process helpers", () => {
+  function createRemoteWithRequest(
+    request: (props: any) => Promise<any>,
+  ): RemoteFirefox {
+    const remote = new RemoteFirefox();
+    (remote as unknown as { client: { request: typeof request } }).client = {
+      request,
+    };
+    return remote;
+  }
+
+  it("reads the parent process pid and console actor over RDP", async () => {
+    const request = vi.fn(async (props: any) => {
+      if (props.to === "root" && props.type === "getProcess") {
+        expect(props.id).toBe(0);
+        return {
+          processDescriptor: { actor: "descriptor1" },
+        };
+      }
+      if (props.to === "descriptor1" && props.type === "getTarget") {
+        return {
+          process: {
+            processID: 4321,
+            consoleActor: "console1",
+          },
+        };
+      }
+      throw new Error("unexpected request");
+    });
+    const remote = createRemoteWithRequest(request);
+
+    await expect(remote.getMainProcessInfo()).resolves.toEqual({
+      pid: 4321,
+      consoleActor: "console1",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a getTarget response without a valid pid", async () => {
+    const remote = createRemoteWithRequest(async (props: any) => {
+      if (props.type === "getProcess") {
+        return {
+          processDescriptor: { actor: "descriptor1" },
+        };
+      }
+      return {
+        process: { consoleActor: "console1" },
+      };
+    });
+
+    await expect(remote.getMainProcessInfo()).rejects.toThrow("valid processID");
+  });
+
+  it("asks the parent process console to quit gracefully", async () => {
+    const request = vi.fn(async (props: any) => {
+      if (props.type === "getProcess") {
+        return {
+          processDescriptor: { actor: "descriptor1" },
+        };
+      }
+      if (props.type === "getTarget") {
+        return {
+          process: {
+            processID: 4321,
+            consoleActor: "console1",
+          },
+        };
+      }
+      if (props.type === "evaluateJSAsync") {
+        expect(props.to).toBe("console1");
+        expect(props.text).toBe(
+          "Services.startup.quit(Services.startup.eAttemptQuit)",
+        );
+        return { resultID: "1" };
+      }
+      throw new Error("unexpected request");
+    });
+    const remote = createRemoteWithRequest(request);
+
+    await expect(remote.requestGracefulQuit()).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("wraps RDP errors from getProcess", async () => {
+    const remote = createRemoteWithRequest(async () => {
+      throw new Error("permission denied");
+    });
+
+    await expect(remote.getMainProcessInfo()).rejects.toThrow(
+      "Remote Firefox: getProcess() error",
+    );
   });
 });

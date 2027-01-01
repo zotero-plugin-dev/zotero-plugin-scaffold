@@ -1,7 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ZoteroBinaryInfo } from "./zotero/binary-locator.js";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -10,102 +10,8 @@ import { PrefsManager } from "./prefs-manager.js";
 import { findZoteroBinary, validateZoteroBinary, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
 import { captureOutputToLogFiles } from "./zotero/log.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
+import { GRACEFUL_QUIT_TIMEOUT_MS, isPidRunning, isZoteroRunningByProfile, KILL_TIMEOUT_MS, killZoteroByProfile, waitForPidExit, waitForSpawn } from "./zotero/process-control.js";
 import { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
-import { acquireRunDir, isPidRunning, releaseRunDir, waitForPidExit } from "./zotero/run-identity.js";
-import { RUN_MONITOR_PLUGIN_ID, writeRunMonitorPlugin } from "./zotero/run-monitor.js";
-
-const RUN_MONITOR_ACK_TIMEOUT_MS = 20_000;
-const RUN_MONITOR_ACK_POLL_INTERVAL_MS = 250;
-const CLOSE_TIMEOUT_MS = 15_000;
-
-interface RunInstanceReport {
-  token?: unknown;
-  pid?: unknown;
-  time?: unknown;
-}
-
-interface RunRequest {
-  quit?: number;
-  token: string;
-  profile: string;
-}
-
-function writeRunRequest(runDir: string, request: RunRequest): void {
-  writeFileSync(
-    join(runDir, "request.json"),
-    `${JSON.stringify(request, null, 2)}\n`,
-    "utf8",
-  );
-}
-
-function waitForSpawn(child: ChildProcessWithoutNullStreams): Promise<void> {
-  return new Promise((resolve, reject) => {
-    function cleanup(): void {
-      child.off("spawn", onSpawn);
-      child.off("error", onError);
-    }
-    function onSpawn(): void {
-      cleanup();
-      resolve();
-    }
-    function onError(error: Error): void {
-      cleanup();
-      reject(error);
-    }
-
-    child.once("spawn", onSpawn);
-    child.once("error", onError);
-  });
-}
-
-async function waitForRunInstance(
-  runDir: string,
-  token: string,
-  shouldAbort?: () => boolean,
-): Promise<number> {
-  const instancePath = join(runDir, "instance.json");
-  const deadline = Date.now() + RUN_MONITOR_ACK_TIMEOUT_MS;
-
-  while (true) {
-    if (shouldAbort?.())
-      throw new Error("Zotero startup aborted");
-
-    let report: RunInstanceReport | undefined;
-    try {
-      report = JSON.parse(readFileSync(instancePath, "utf8")) as RunInstanceReport;
-    }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && !(error instanceof SyntaxError))
-        throw error;
-    }
-
-    if (report) {
-      if (report.token !== token) {
-        throw new Error(
-          `Run monitor reported a mismatched token at ${instancePath}.`,
-        );
-      }
-      if (
-        typeof report.pid === "number"
-        && Number.isInteger(report.pid)
-        && report.pid > 0
-      ) {
-        return report.pid;
-      }
-    }
-
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) {
-      throw new Error(
-        `Timed out after ${RUN_MONITOR_ACK_TIMEOUT_MS}ms waiting for the Zotero run monitor at ${instancePath}.`,
-      );
-    }
-    await new Promise(resolve =>
-      setTimeout(resolve, Math.min(RUN_MONITOR_ACK_POLL_INTERVAL_MS, remainingMs)),
-    );
-  }
-}
 
 /** An entry of Zotero's extensions.json (the fields this runner touches). */
 interface AddonInfo {
@@ -189,16 +95,11 @@ export class ZoteroRunner {
    * pid/exit events do not identify or bound the actual Zotero instance.
    */
   public process?: ChildProcessWithoutNullStreams;
-  /** The verified Zotero process id reported by the runtime monitor. */
+  /** The verified Zotero process id reported by the remote debugger. */
   public pid?: number;
   /** Which Zotero this runner will start, and what its install says about itself. */
   public readonly binaryInfo: ZoteroBinaryInfo;
-  private runDir?: string;
-  private runToken?: string;
-  private monitorDir?: string;
   private closePromise?: Promise<void>;
-  private closing = false;
-  private closed = false;
 
   constructor(options: ZoteroRunnerOptions) {
     // Resolve every path once so internal uses (args, log capture, profile
@@ -258,42 +159,22 @@ export class ZoteroRunner {
   }
 
   async run(): Promise<void> {
-    if (this.closing || this.closed)
-      throw new Error("ZoteroRunner cannot be restarted after close().");
-
-    const { runDir, token } = acquireRunDir(this.options.profile.path);
-    this.runDir = runDir;
-    this.runToken = token;
-    this.monitorDir = join(runDir, "monitor");
+    if (this.closePromise)
+      throw new Error("ZoteroRunner cannot be restarted after exit().");
 
     try {
-      writeRunRequest(runDir, {
-        token,
-        profile: this.options.profile.path,
-      });
-      writeRunMonitorPlugin(this.monitorDir);
-
       // Get a Zotero profile with the custom Prefs set (a new or a cloned one)
       // Pre-install extensions as proxy if needed (and disable auto-reload if you do)
       await this.setupProfile();
 
-      this.assertNotClosing("Zotero startup aborted");
+      if (this.closePromise)
+        throw new Error("Zotero startup aborted");
 
       // Start Zotero process and connect to the Zotero instance on RDP
       await this.startZoteroInstance();
-
-      this.assertNotClosing("Zotero startup aborted");
     }
     catch (error) {
-      try {
-        this.remoteFirefox.disconnect();
-      }
-      finally {
-        releaseRunDir(runDir);
-        this.runDir = undefined;
-        this.runToken = undefined;
-        this.monitorDir = undefined;
-      }
+      this.remoteFirefox.disconnect();
       throw error;
     }
 
@@ -344,12 +225,6 @@ export class ZoteroRunner {
   }
 
   private async startZoteroInstance() {
-    const runDir = this.runDir;
-    const token = this.runToken;
-    const monitorDir = this.monitorDir;
-    if (!runDir || !token || !monitorDir)
-      throw new Error("ZoteroRunner run identity has not been acquired.");
-
     // Build args
     const args: string[] = ["--purgecaches", "-no-remote"];
     args.push("-profile", this.options.profile.path);
@@ -380,8 +255,6 @@ export class ZoteroRunner {
       ...process.env,
       XPCOM_DEBUG_BREAK: "stack",
       NS_TRACE_MALLOC_DISABLE_STACKS: "1",
-      SCAFFOLD_RUN_DIR: runDir,
-      SCAFFOLD_RUN_TOKEN: token,
     };
 
     // Using `spawn` so we can stream logging as they come in, rather than
@@ -412,16 +285,13 @@ export class ZoteroRunner {
     logger.debug("Connecting to the remote Firefox debugger...");
     await this.remoteFirefox.connect(
       remotePort,
-      () => spawnFailed || this.closing || this.closed,
+      () => spawnFailed || this.closePromise !== undefined,
     );
     logger.debug(`Connected to the remote Firefox debugger on port: ${remotePort}`);
 
-    await this.remoteFirefox.installTemporaryAddon(monitorDir);
-    const pid = await waitForRunInstance(
-      runDir,
-      token,
-      () => this.closing || this.closed,
-    );
+    const { pid } = await this.remoteFirefox.getMainProcessInfo();
+    if (this.closePromise)
+      throw new Error("Zotero startup aborted");
     this.pid = pid;
     logger.debug(`Verified Zotero instance pid: ${pid}`);
   }
@@ -486,7 +356,6 @@ export class ZoteroRunner {
   }
 
   public async reloadTemporaryPluginById(id: string): Promise<void> {
-    this.assertReloadAllowed();
     await this.remoteFirefox.reloadAddon(id);
   }
 
@@ -494,7 +363,6 @@ export class ZoteroRunner {
     sourceDir: string;
     reloadError: unknown;
   }> {
-    this.assertReloadAllowed();
     const resolvedSourceDir = resolve(sourceDir);
     const addonId = this.pluginAddonIds.get(resolvedSourceDir)
       ?? this.options.plugins.list.find(p => p.sourceDir === resolvedSourceDir)?.id;
@@ -523,7 +391,6 @@ export class ZoteroRunner {
   }
 
   public async reloadAllPlugins(): Promise<void> {
-    this.assertReloadAllowed();
     for (const { sourceDir } of this.options.plugins.list) {
       const res = await this.reloadTemporaryPluginBySourceDir(sourceDir);
       if (res.reloadError instanceof Error) {
@@ -532,115 +399,73 @@ export class ZoteroRunner {
     }
   }
 
-  private assertReloadAllowed(): void {
-    if (this.closed)
-      throw new Error("Cannot reload temporary plugins: ZoteroRunner is closed.");
-    if (this.closing)
-      throw new Error("Cannot reload temporary plugins: ZoteroRunner is closing.");
-  }
-
-  private assertNotClosing(action: string): void {
-    if (this.closing)
-      throw new Error(`${action}: ZoteroRunner is closing.`);
-    if (this.closed)
-      throw new Error(`${action}: ZoteroRunner is closed.`);
-  }
-
   /**
-   * Gracefully stop the Zotero instance started by this runner.
+   * Stop the Zotero instance started by this runner.
    *
-   * After startup has been verified, the request is written before ringing
-   * the monitor addon's reload doorbell so a concurrent startup cannot
-   * observe an unfinished quit request, then the runner waits until the
-   * verified pid has actually exited before releasing the run lock.
-   *
-   * Before verification, close() is best-effort: it stops the spawned
-   * launcher and marks the runner closed, while any in-flight run() aborts
-   * at its next checkpoint and releases the run lock itself.
+   * After startup has been verified, close asks the verified process to quit
+   * gracefully, then kills that pid and waits before falling back to stopping
+   * processes by profile path. Before verification, close only stops the
+   * spawned launcher; the profile fallback is intentionally skipped there so
+   * an unrelated Zotero using the same profile is never touched.
    */
-  public close(): Promise<void> {
+  public exit(): Promise<void> {
     if (this.closePromise)
       return this.closePromise;
 
     const pid = this.pid;
-    const runDir = this.runDir;
-    const token = this.runToken;
-    if (pid === undefined || !runDir || !token) {
-      // Startup was never verified, so there is no verified pid to signal or
-      // wait for. The run lock (if any) belongs to the in-flight run(), which
-      // will release it when it aborts; if no run() is in flight a stale lock
-      // is reclaimed by the next acquireRunDir().
-      this.closing = true;
-      const closePromise = (async () => {
-        try {
-          this.remoteFirefox.disconnect();
-          this.process?.kill();
-        }
-        finally {
-          this.closed = true;
-          this.closing = false;
-        }
-      })();
-      this.closePromise = closePromise;
-      return closePromise;
-    }
-
-    this.closing = true;
-    const closePromise = this.closeVerifiedInstance(pid, runDir, token);
-    this.closePromise = closePromise;
-    return closePromise;
+    this.closePromise = pid === undefined
+      ? this.closeBeforeVerified()
+      : this.closeVerifiedInstance(pid);
+    return this.closePromise;
   }
 
-  private async closeVerifiedInstance(
-    pid: number,
-    runDir: string,
-    token: string,
-  ): Promise<void> {
-    // Zotero may have exited on its own (e.g. it crashed after startup was
-    // verified). In that case there is nothing to signal: skip the doorbell
-    // and just wait for the exit to be observed, then release the run lock.
-    if (isPidRunning(pid)) {
-      try {
-        writeRunRequest(runDir, {
-          quit: pid,
-          token,
-          profile: this.options.profile.path,
-        });
-        await this.remoteFirefox.reloadAddon(RUN_MONITOR_PLUGIN_ID);
-      }
-      catch (error) {
-        // The doorbell may fail because Zotero exited concurrently (e.g. the
-        // RDP connection dropped on exit). Only surface the failure when the
-        // process is still alive; otherwise proceed to release the lock.
-        if (isPidRunning(pid))
-          throw error;
-      }
-      finally {
-        this.remoteFirefox.disconnect();
-      }
-    }
-    else {
+  private async closeBeforeVerified(): Promise<void> {
+    this.remoteFirefox.disconnect();
+    this.process?.kill();
+  }
+
+  private async closeVerifiedInstance(pid: number): Promise<void> {
+    if (!isPidRunning(pid)) {
       this.remoteFirefox.disconnect();
+      return;
     }
 
     try {
-      await waitForPidExit(pid, { timeoutMs: CLOSE_TIMEOUT_MS });
+      await this.remoteFirefox.requestGracefulQuit();
+      await waitForPidExit(pid, { timeoutMs: GRACEFUL_QUIT_TIMEOUT_MS });
+      return;
     }
-    catch (error) {
-      const reason = error instanceof Error
-        ? error.message
-        : String(error);
-      throw new Error(
-        `Failed to close Zotero process ${pid}: ${reason}. `
-        + `The run lock was retained at ${runDir}; verify that pid ${pid} has exited, `
-        + `then remove that directory before starting another run.`,
-        { cause: error },
-      );
+    catch {
+      // Fall through to killing the verified pid.
+    }
+    finally {
+      this.remoteFirefox.disconnect();
     }
 
-    releaseRunDir(runDir);
-    this.closed = true;
-    this.closing = false;
+    if (!isPidRunning(pid))
+      return;
+
+    try {
+      process.kill(pid);
+      await waitForPidExit(pid, { timeoutMs: KILL_TIMEOUT_MS });
+      return;
+    }
+    catch {
+      // Fall through to the profile fallback.
+    }
+
+    if (!isPidRunning(pid))
+      return;
+
+    killZoteroByProfile(this.options.profile.path);
+    await waitForPidExit(pid, { timeoutMs: KILL_TIMEOUT_MS });
+  }
+
+  /**
+   * True if a Zotero process using this runner's profile is still running.
+   */
+  public isRunning(): boolean {
+    return isZoteroRunningByProfile(this.options.profile.path);
   }
 
   /**
@@ -653,12 +478,5 @@ export class ZoteroRunner {
       );
     }
     await waitForPidExit(this.pid);
-  }
-
-  /**
-   * @deprecated Use `close()` instead.
-   */
-  public exit(): Promise<void> {
-    return this.close();
   }
 }

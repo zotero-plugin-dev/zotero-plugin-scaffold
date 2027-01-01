@@ -41,6 +41,7 @@ const UNSOLICITED_EVENTS = new Set([
   "newMutations",
   "frameUpdate",
   "tabListChanged",
+  "evaluationResult",
 ]);
 
 interface Message {

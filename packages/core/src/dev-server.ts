@@ -79,7 +79,7 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
     disposing = (async () => {
       try {
         const results = await Promise.allSettled([
-          runner.close(),
+          runner.exit(),
           watcher?.close(),
           builder.dispose(),
         ]);

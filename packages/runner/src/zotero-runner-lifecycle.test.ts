@@ -1,20 +1,23 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZoteroRunner } from "./zotero-runner.js";
-import { RUN_MONITOR_PLUGIN_ID } from "./zotero/run-monitor.js";
 
 const {
   findFreeTcpPortMock,
   findZoteroBinaryMock,
+  isZoteroRunningByProfileMock,
+  killZoteroByProfileMock,
   spawnMock,
 } = vi.hoisted(() => ({
   findFreeTcpPortMock: vi.fn(),
   findZoteroBinaryMock: vi.fn(),
+  isZoteroRunningByProfileMock: vi.fn(),
+  killZoteroByProfileMock: vi.fn(),
   spawnMock: vi.fn(),
 }));
 
@@ -42,6 +45,15 @@ vi.mock("./zotero/remote-zotero.js", async (importOriginal) => {
   };
 });
 
+vi.mock("./zotero/process-control.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./zotero/process-control.js")>();
+  return {
+    ...actual,
+    isZoteroRunningByProfile: isZoteroRunningByProfileMock,
+    killZoteroByProfile: killZoteroByProfileMock,
+  };
+});
+
 const FAKE_ZOTERO_PID = 54321;
 
 interface FakeChild extends EventEmitter {
@@ -54,19 +66,28 @@ interface FakeChild extends EventEmitter {
 interface MockRemote {
   connect: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
+  getMainProcessInfo: ReturnType<typeof vi.fn>;
+  requestGracefulQuit: ReturnType<typeof vi.fn>;
   installTemporaryAddon: ReturnType<typeof vi.fn>;
   reloadAddon: ReturnType<typeof vi.fn>;
 }
 
 let root: string;
 
-function mockPidProbe(isRunning: (pid: number) => boolean) {
-  return vi.spyOn(process, "kill").mockImplementation(((pid: number) => {
-    if (isRunning(pid))
-      return true;
-    const error = new Error("no such process") as NodeJS.ErrnoException;
-    error.code = "ESRCH";
-    throw error;
+function mockPidProbe(
+  isRunning: (pid: number) => boolean,
+  onKill?: (pid: number) => void,
+) {
+  return vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
+    if (signal === 0) {
+      if (isRunning(pid))
+        return true;
+      const error = new Error("no such process") as NodeJS.ErrnoException;
+      error.code = "ESRCH";
+      throw error;
+    }
+    onKill?.(pid);
+    return true;
   }) as typeof process.kill);
 }
 
@@ -109,6 +130,11 @@ function createRunner(profilePath: string): {
   const remote: MockRemote = {
     connect: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn(),
+    getMainProcessInfo: vi.fn().mockResolvedValue({
+      pid: FAKE_ZOTERO_PID,
+      consoleActor: "server1.conn0.console1",
+    }),
+    requestGracefulQuit: vi.fn().mockResolvedValue(undefined),
     installTemporaryAddon: vi.fn(),
     reloadAddon: vi.fn().mockResolvedValue(undefined),
   };
@@ -121,43 +147,19 @@ function skipProfileSetup(runner: ZoteroRunner): void {
     = vi.fn().mockResolvedValue(undefined);
 }
 
-function acknowledgeRun(monitorDir: string, pid = FAKE_ZOTERO_PID): void {
-  const runDir = dirname(monitorDir);
-  const request = JSON.parse(
-    readFileSync(join(runDir, "request.json"), "utf8"),
-  ) as { token: string };
-  writeFileSync(
-    join(runDir, "instance.json"),
-    JSON.stringify({
-      token: request.token,
-      pid,
-      time: Date.now(),
-    }),
-  );
-}
-
-function installAcknowledgingMonitor(remote: MockRemote): void {
-  remote.installTemporaryAddon.mockImplementation(async (monitorDir: string) => {
-    acknowledgeRun(monitorDir);
-    return {
-      addon: { id: RUN_MONITOR_PLUGIN_ID },
-    };
-  });
-}
-
 async function startVerifiedRunner() {
   const profilePath = join(root, "profile");
   const { runner, remote } = createRunner(profilePath);
   skipProfileSetup(runner);
-  installAcknowledgingMonitor(remote);
-  spawnMock.mockImplementationOnce(() => queueChildEvent("spawn") as unknown as ChildProcessWithoutNullStreams);
+  spawnMock.mockImplementationOnce(
+    () => queueChildEvent("spawn") as unknown as ChildProcessWithoutNullStreams,
+  );
 
   await runner.run();
 
   return {
     profilePath,
     remote,
-    runDir: `${profilePath}.scaffold-run`,
     runner,
   };
 }
@@ -168,6 +170,8 @@ beforeEach(() => {
   spawnMock.mockReset();
   findZoteroBinaryMock.mockReset();
   findFreeTcpPortMock.mockClear();
+  isZoteroRunningByProfileMock.mockReset();
+  killZoteroByProfileMock.mockReset();
 });
 
 afterEach(() => {
@@ -177,7 +181,7 @@ afterEach(() => {
 });
 
 describe("zoteroRunner verified startup", () => {
-  it("rejects on spawn error, disconnects, and releases the run lock", async () => {
+  it("rejects on spawn error and disconnects", async () => {
     const profilePath = join(root, "profile");
     const { runner, remote } = createRunner(profilePath);
     skipProfileSetup(runner);
@@ -210,191 +214,185 @@ describe("zoteroRunner verified startup", () => {
 
     await expect(runner.run()).rejects.toThrow("startup aborted");
     expect(remote.disconnect).toHaveBeenCalledOnce();
-    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
   });
 
-  it("installs the monitor with the run environment and records the acknowledged pid", async () => {
+  it("verifies the RDP parent process pid without run files or monitor plugins", async () => {
     const profilePath = join(root, "profile");
-    const { runner, remote } = createRunner(profilePath);
-    installAcknowledgingMonitor(remote);
-    spawnMock.mockImplementationOnce(
-      () => queueChildEvent("spawn") as unknown as ChildProcessWithoutNullStreams,
-    );
+    const { runner, remote } = await startVerifiedRunner();
 
-    await runner.run();
-
-    const runDir = `${profilePath}.scaffold-run`;
-    const owner = JSON.parse(
-      readFileSync(join(runDir, "owner.json"), "utf8"),
-    ) as { token: string; pid: number };
     const spawnOptions = spawnMock.mock.calls[0]?.[2] as {
       env: Record<string, string | undefined>;
     };
 
-    expect(owner.pid).toBe(process.pid);
-    expect(spawnOptions.env.SCAFFOLD_RUN_DIR).toBe(runDir);
-    expect(spawnOptions.env.SCAFFOLD_RUN_TOKEN).toBe(owner.token);
-    expect(JSON.parse(
-      readFileSync(join(runDir, "request.json"), "utf8"),
-    )).toEqual({
-      token: owner.token,
-      profile: profilePath,
-    });
-    expect(remote.installTemporaryAddon).toHaveBeenCalledWith(
-      join(runDir, "monitor"),
-    );
-    expect(existsSync(join(runDir, "monitor", "manifest.json"))).toBe(true);
-    expect(existsSync(join(runDir, "monitor", "bootstrap.js"))).toBe(true);
+    expect(spawnOptions.env.SCAFFOLD_RUN_DIR).toBeUndefined();
+    expect(spawnOptions.env.SCAFFOLD_RUN_TOKEN).toBeUndefined();
+    expect(remote.installTemporaryAddon).not.toHaveBeenCalled();
+    expect(remote.reloadAddon).not.toHaveBeenCalled();
+    expect(remote.getMainProcessInfo).toHaveBeenCalledOnce();
+    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
     expect(runner.pid).toBe(FAKE_ZOTERO_PID);
   });
 
-  it("fails and cleans up when the instance token does not match", async () => {
+  it("delegates profile running checks to process-control", async () => {
     const profilePath = join(root, "profile");
-    const { runner, remote } = createRunner(profilePath);
-    skipProfileSetup(runner);
-    remote.installTemporaryAddon.mockImplementation(async (monitorDir: string) => {
-      const runDir = dirname(monitorDir);
-      writeFileSync(
-        join(runDir, "instance.json"),
-        JSON.stringify({ token: "wrong-token", pid: FAKE_ZOTERO_PID }),
-      );
-    });
-    spawnMock.mockImplementationOnce(() => queueChildEvent("spawn") as unknown as ChildProcessWithoutNullStreams);
+    const { runner } = await startVerifiedRunner();
+    isZoteroRunningByProfileMock.mockReturnValue(true);
 
-    await expect(runner.run()).rejects.toThrow("mismatched token");
-
-    expect(runner.pid).toBeUndefined();
-    expect(remote.disconnect).toHaveBeenCalledOnce();
-    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
+    expect(runner.isRunning()).toBe(true);
+    expect(isZoteroRunningByProfileMock).toHaveBeenCalledWith(profilePath);
   });
 
-  it("fails and cleans up when the instance acknowledgement times out", async () => {
-    vi.useFakeTimers();
+  it("rejects and disconnects when the RDP parent process cannot be read", async () => {
     const profilePath = join(root, "profile");
     const { runner, remote } = createRunner(profilePath);
     skipProfileSetup(runner);
-    remote.installTemporaryAddon.mockResolvedValue(undefined);
+    remote.getMainProcessInfo.mockRejectedValueOnce(new Error("no parent process"));
     spawnMock.mockImplementationOnce(() => queueChildEvent("spawn") as unknown as ChildProcessWithoutNullStreams);
 
-    const run = runner.run();
-    const outcome = run.then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    await expect(runner.run()).rejects.toThrow("no parent process");
 
-    await vi.advanceTimersByTimeAsync(20_000);
-    const error = await outcome;
-
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain(
-      "Timed out after 20000ms waiting for the Zotero run monitor",
-    );
     expect(runner.pid).toBeUndefined();
     expect(remote.disconnect).toHaveBeenCalledOnce();
-    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
   });
 });
 
 describe("zoteroRunner.close", () => {
-  it("writes the quit request, rings the monitor doorbell, and releases the lock", async () => {
-    const { profilePath, remote, runDir, runner } = await startVerifiedRunner();
-    const owner = JSON.parse(
-      readFileSync(join(runDir, "owner.json"), "utf8"),
-    ) as { token: string };
+  it("requests graceful quit for the verified pid and is idempotent", async () => {
+    const { remote, runner } = await startVerifiedRunner();
     let alive = true;
     mockPidProbe(() => alive);
-    remote.reloadAddon.mockImplementation(async (pluginId: string) => {
-      expect(pluginId).toBe(RUN_MONITOR_PLUGIN_ID);
-      const request = JSON.parse(
-        readFileSync(join(runDir, "request.json"), "utf8"),
-      );
-      expect(request).toEqual({
-        quit: FAKE_ZOTERO_PID,
-        token: owner.token,
-        profile: profilePath,
-      });
+    remote.requestGracefulQuit.mockImplementation(async () => {
       alive = false;
     });
 
-    const closing = runner.close();
+    const closing = runner.exit();
 
-    expect(runner.close()).toBe(closing);
+    expect(runner.exit()).toBe(closing);
     expect(runner.exit()).toBe(closing);
     await closing;
 
-    expect(remote.reloadAddon).toHaveBeenCalledOnce();
+    expect(remote.requestGracefulQuit).toHaveBeenCalledOnce();
     expect(remote.disconnect).toHaveBeenCalledOnce();
-    expect(existsSync(runDir)).toBe(false);
-    expect(runner.close()).toBe(closing);
-    await expect(runner.close()).resolves.toBeUndefined();
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
+    expect(runner.exit()).toBe(closing);
+    await expect(runner.exit()).resolves.toBeUndefined();
   });
 
-  it("times out, reports pid and lock handling, and retains the lock", async () => {
+  it("falls back to killing the verified pid when graceful shutdown times out", async () => {
     vi.useFakeTimers();
-    const { remote, runDir, runner } = await startVerifiedRunner();
-    mockPidProbe(() => true);
-    remote.reloadAddon.mockResolvedValue(undefined);
+    const { remote, runner } = await startVerifiedRunner();
+    let alive = true;
+    const kill = mockPidProbe(
+      () => alive,
+      () => {
+        alive = false;
+      },
+    );
 
-    const closing = runner.close();
+    const closing = runner.exit();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(closing).resolves.toBeUndefined();
+
+    expect(remote.requestGracefulQuit).toHaveBeenCalledOnce();
+    expect(kill).toHaveBeenCalledWith(FAKE_ZOTERO_PID);
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to profile kill when killing the verified pid fails", async () => {
+    vi.useFakeTimers();
+    const { profilePath, remote, runner } = await startVerifiedRunner();
+    let alive = true;
+    const kill = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 0) {
+        if (alive)
+          return true;
+        const error = new Error("no such process") as NodeJS.ErrnoException;
+        error.code = "ESRCH";
+        throw error;
+      }
+      throw new Error(`cannot kill ${pid}`);
+    }) as typeof process.kill);
+    killZoteroByProfileMock.mockImplementation(() => {
+      alive = false;
+    });
+
+    const closing = runner.exit();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(closing).resolves.toBeUndefined();
+
+    expect(kill).toHaveBeenCalledWith(FAKE_ZOTERO_PID);
+    expect(killZoteroByProfileMock).toHaveBeenCalledWith(profilePath);
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("skips the graceful wait when the request fails and kills the verified pid", async () => {
+    const { remote, runner } = await startVerifiedRunner();
+    let alive = true;
+    mockPidProbe(
+      () => alive,
+      () => {
+        alive = false;
+      },
+    );
+    remote.requestGracefulQuit.mockRejectedValueOnce(new Error("RDP failed"));
+
+    await expect(runner.exit()).resolves.toBeUndefined();
+
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("succeeds without profile fallback when graceful quit fails but the pid is gone", async () => {
+    const { remote, runner } = await startVerifiedRunner();
+    let alive = true;
+    mockPidProbe(() => alive);
+    remote.requestGracefulQuit.mockImplementationOnce(async () => {
+      alive = false;
+      throw new Error("connection dropped on exit");
+    });
+
+    await expect(runner.exit()).resolves.toBeUndefined();
+
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("rejects after all close fallbacks fail", async () => {
+    vi.useFakeTimers();
+    const { profilePath, remote, runner } = await startVerifiedRunner();
+    mockPidProbe(() => true);
+    killZoteroByProfileMock.mockImplementation(() => {});
+
+    const closing = runner.exit();
     const outcome = closing.then(
       () => undefined,
       (error: unknown) => error,
     );
-
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     const error = await outcome;
 
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain(`Zotero process ${FAKE_ZOTERO_PID}`);
-    expect((error as Error).message).toContain(runDir);
-    expect((error as Error).message).toContain("run lock was retained");
-    expect(existsSync(runDir)).toBe(true);
-    expect(runner.close()).toBe(closing);
-  });
-
-  it("rejects plugin reloads while closing and after it is closed", async () => {
-    const { remote, runDir, runner } = await startVerifiedRunner();
-    let alive = true;
-    mockPidProbe(() => alive);
-    let releaseDoorbell!: () => void;
-    remote.reloadAddon.mockImplementationOnce(() => new Promise<void>((resolve) => {
-      releaseDoorbell = resolve;
-    }));
-
-    const closing = runner.close();
-
-    await expect(runner.reloadTemporaryPluginById("plugin-id"))
-      .rejects
-      .toThrow("ZoteroRunner is closing");
-    await expect(runner.reloadTemporaryPluginBySourceDir("./plugin"))
-      .rejects
-      .toThrow("ZoteroRunner is closing");
-    await expect(runner.reloadAllPlugins())
-      .rejects
-      .toThrow("ZoteroRunner is closing");
-
-    alive = false;
-    releaseDoorbell();
-    await closing;
-
-    await expect(runner.reloadTemporaryPluginById("plugin-id"))
-      .rejects
-      .toThrow("ZoteroRunner is closed");
-    expect(existsSync(runDir)).toBe(false);
+    expect((error as Error).message).toContain(`waiting for process ${FAKE_ZOTERO_PID} to exit`);
+    expect(killZoteroByProfileMock).toHaveBeenCalledWith(profilePath);
+    expect(remote.disconnect).toHaveBeenCalledOnce();
+    expect(runner.exit()).toBe(closing);
   });
 
   it("resolves a best-effort close before startup verification and blocks restart", async () => {
     const { runner, remote } = createRunner(join(root, "profile"));
 
-    const closing = runner.close();
-    expect(runner.close()).toBe(closing);
+    const closing = runner.exit();
+    expect(runner.exit()).toBe(closing);
     await expect(closing).resolves.toBeUndefined();
     expect(remote.disconnect).toHaveBeenCalledOnce();
+    expect(remote.requestGracefulQuit).not.toHaveBeenCalled();
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
 
-    await expect(runner.run()).rejects.toThrow("cannot be restarted after close()");
+    await expect(runner.run()).rejects.toThrow("cannot be restarted after exit()");
   });
 
-  it("aborts an in-flight startup when close() is called, kills the launcher, and releases the lock", async () => {
+  it("aborts an in-flight startup when exit() is called, kills the launcher, and skips profile fallback", async () => {
     const profilePath = join(root, "profile");
     const { runner, remote } = createRunner(profilePath);
     skipProfileSetup(runner);
@@ -406,7 +404,7 @@ describe("zoteroRunner.close", () => {
     let closing: Promise<void> | undefined;
     remote.connect.mockImplementationOnce(
       async (_port: number, shouldAbort: () => boolean) => {
-        closing = runner.close();
+        closing = runner.exit();
         await closing;
         expect(shouldAbort()).toBe(true);
         throw new Error("Zotero startup aborted");
@@ -415,55 +413,45 @@ describe("zoteroRunner.close", () => {
 
     await expect(runner.run()).rejects.toThrow("startup aborted");
     if (!closing || !child)
-      throw new Error("close() was not called during startup");
+      throw new Error("exit() was not called during startup");
 
     await expect(closing).resolves.toBeUndefined();
     expect(child.kill).toHaveBeenCalled();
-    expect(remote.reloadAddon).not.toHaveBeenCalled();
+    expect(remote.requestGracefulQuit).not.toHaveBeenCalled();
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
     expect(remote.disconnect).toHaveBeenCalledTimes(2);
-    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
     expect(runner.pid).toBeUndefined();
   });
 
-  it("aborts between profile setup and launch when close() is called mid-setup", async () => {
+  it("aborts between profile setup and launch when exit() is called mid-setup", async () => {
     const profilePath = join(root, "profile");
     const { runner, remote } = createRunner(profilePath);
     let closing: Promise<void> | undefined;
     (runner as unknown as { setupProfile: () => Promise<void> }).setupProfile
       = vi.fn().mockImplementation(async () => {
-        closing = runner.close();
+        closing = runner.exit();
         await closing;
       });
 
     await expect(runner.run()).rejects.toThrow("Zotero startup aborted");
     if (!closing)
-      throw new Error("close() was not called during setup");
+      throw new Error("exit() was not called during setup");
 
     await expect(closing).resolves.toBeUndefined();
     expect(spawnMock).not.toHaveBeenCalled();
     expect(remote.disconnect).toHaveBeenCalledTimes(2);
-    expect(existsSync(`${profilePath}.scaffold-run`)).toBe(false);
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
   });
 
-  it("releases the lock without the doorbell when the verified pid is already dead", async () => {
-    const { remote, runDir, runner } = await startVerifiedRunner();
+  it("does not signal or wait when the verified pid is already dead", async () => {
+    const { remote, runner } = await startVerifiedRunner();
     mockPidProbe(() => false);
 
-    await expect(runner.close()).resolves.toBeUndefined();
+    await expect(runner.exit()).resolves.toBeUndefined();
 
-    expect(remote.reloadAddon).not.toHaveBeenCalled();
+    expect(remote.requestGracefulQuit).not.toHaveBeenCalled();
     expect(remote.disconnect).toHaveBeenCalledOnce();
-    expect(existsSync(runDir)).toBe(false);
-  });
-
-  it("treats a failed doorbell as success once the verified pid has exited", async () => {
-    const { remote, runDir, runner } = await startVerifiedRunner();
-    mockPidProbe(() => false);
-    remote.reloadAddon.mockRejectedValueOnce(new Error("RDP connection dropped"));
-
-    await expect(runner.close()).resolves.toBeUndefined();
-
-    expect(existsSync(runDir)).toBe(false);
+    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
   });
 });
 

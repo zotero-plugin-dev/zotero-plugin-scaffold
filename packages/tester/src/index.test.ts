@@ -9,7 +9,7 @@ type MockFunction = ReturnType<typeof vi.fn>;
 
 interface MockRunner {
   run: MockFunction;
-  close: MockFunction;
+  exit: MockFunction;
   waitForExit: MockFunction;
   reloadAllPlugins: MockFunction;
   reloadTemporaryPluginBySourceDir: MockFunction;
@@ -65,14 +65,14 @@ vi.mock("@zotero-plugin/zotero-runner", () => ({
   findFreeTcpPort: mocks.findFreeTcpPort,
   ZoteroRunner: class {
     run: MockFunction;
-    close: MockFunction;
+    exit: MockFunction;
     waitForExit: MockFunction;
     reloadAllPlugins: MockFunction;
     reloadTemporaryPluginBySourceDir: MockFunction;
 
     constructor() {
       this.run = vi.fn().mockResolvedValue(undefined);
-      this.close = vi.fn().mockResolvedValue(undefined);
+      this.exit = vi.fn().mockResolvedValue(undefined);
       this.waitForExit = vi.fn().mockReturnValue(new Promise<void>(() => {}));
       this.reloadAllPlugins = vi.fn().mockResolvedValue(undefined);
       this.reloadTemporaryPluginBySourceDir = vi.fn().mockResolvedValue(undefined);
@@ -259,10 +259,10 @@ describe("createTester", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("finishes the run and rethrows when Zotero close rejects", async () => {
+  it("finishes the run and rethrows when Zotero exit rejects", async () => {
     const { tester, reporter, callHook, runner, ctx } = await createHarness();
-    const closeError = new Error("close failed");
-    runner.close.mockRejectedValueOnce(closeError);
+    const exitError = new Error("exit failed");
+    runner.exit.mockRejectedValueOnce(exitError);
     callHook.mockImplementation(async (name) => {
       if (name === "test:run")
         await emitCompletedRun(reporter, 1, 0);
@@ -272,31 +272,31 @@ describe("createTester", () => {
     await waitForWatcher();
     const disposal = tester.dispose();
 
-    await expect(disposal).rejects.toBe(closeError);
+    await expect(disposal).rejects.toBe(exitError);
     await expect(running).resolves.toBeUndefined();
 
     expect(process.exitCode).toBe(1);
-    expect(ctx.logger.error).toHaveBeenCalledWith(closeError);
+    expect(ctx.logger.error).toHaveBeenCalledWith(exitError);
     expect(spies.reporterStop).toHaveBeenCalledOnce();
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
     expect(mocks.watcher.close).toHaveBeenCalledOnce();
     expect(spies.bundlerDispose).toHaveBeenCalledOnce();
     expect(mocks.builder.dispose).toHaveBeenCalledOnce();
     expect(spies.reporterStop.mock.invocationCallOrder[0])
-      .toBeLessThan(runner.close.mock.invocationCallOrder[0]);
+      .toBeLessThan(runner.exit.mock.invocationCallOrder[0]);
   });
 
   it("logs every cleanup failure and rethrows the first", async () => {
     const { tester, runner, ctx } = await createHarness(false);
-    const closeError = new Error("close failed");
+    const exitError = new Error("exit failed");
     const bundlerError = new Error("bundler failed");
-    runner.close.mockRejectedValueOnce(closeError);
+    runner.exit.mockRejectedValueOnce(exitError);
     spies.bundlerDispose.mockRejectedValueOnce(bundlerError);
 
     const disposal = tester.dispose();
 
-    await expect(disposal).rejects.toBe(closeError);
-    expect(ctx.logger.error).toHaveBeenNthCalledWith(1, closeError);
+    await expect(disposal).rejects.toBe(exitError);
+    expect(ctx.logger.error).toHaveBeenNthCalledWith(1, exitError);
     expect(ctx.logger.error).toHaveBeenNthCalledWith(2, bundlerError);
   });
 
@@ -312,7 +312,7 @@ describe("createTester", () => {
 
     expect(second).toBe(first);
     expect(spies.reporterStop).toHaveBeenCalledOnce();
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
     expect(spies.bundlerDispose).toHaveBeenCalledOnce();
     expect(mocks.builder.dispose).toHaveBeenCalledOnce();
 
@@ -331,7 +331,7 @@ describe("createTester", () => {
     await disposal;
 
     expect(callHook).not.toHaveBeenCalledWith("test:run", ctx);
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
   });
 
   it("does not create a watcher when disposal starts during test:run", async () => {
@@ -355,7 +355,7 @@ describe("createTester", () => {
     await running;
 
     expect(mocks.watch).not.toHaveBeenCalled();
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
   });
 
   it("disposes after the verified Zotero process exits", async () => {
@@ -369,13 +369,13 @@ describe("createTester", () => {
     const running = tester.run();
     await waitForWatcher();
     expect(runner.waitForExit).toHaveBeenCalledOnce();
-    expect(runner.close).not.toHaveBeenCalled();
+    expect(runner.exit).not.toHaveBeenCalled();
 
     resolveExit();
     await running;
 
     expect(ctx.logger.info).toHaveBeenCalledWith("Zotero terminated.");
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -390,7 +390,7 @@ describe("createTester", () => {
     expect(process.exitCode).toBe(1);
     expect(ctx.logger.error).toHaveBeenCalledWith(waitError);
     expect(ctx.logger.info).not.toHaveBeenCalledWith("Zotero terminated.");
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
   });
 
   it("sets a failing exit code when Zotero exits before tests complete", async () => {
@@ -406,6 +406,6 @@ describe("createTester", () => {
     await running;
 
     expect(process.exitCode).toBe(1);
-    expect(runner.close).toHaveBeenCalledOnce();
+    expect(runner.exit).toHaveBeenCalledOnce();
   });
 });
