@@ -289,7 +289,7 @@ describe("zoteroRunner.close", () => {
     );
 
     const closing = runner.exit();
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(5_000);
     await expect(closing).resolves.toBeUndefined();
 
     expect(remote.requestGracefulQuit).toHaveBeenCalledOnce();
@@ -363,7 +363,7 @@ describe("zoteroRunner.close", () => {
       () => undefined,
       (error: unknown) => error,
     );
-    await vi.advanceTimersByTimeAsync(25_000);
+    await vi.advanceTimersByTimeAsync(15_000);
     const error = await outcome;
 
     expect(error).toBeInstanceOf(Error);

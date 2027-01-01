@@ -6,8 +6,7 @@ import { isLinux, isMacOS, isWindows } from "std-env";
 
 const DEFAULT_PID_POLL_INTERVAL_MS = 250;
 
-export const GRACEFUL_QUIT_TIMEOUT_MS = 15_000;
-export const KILL_TIMEOUT_MS = 5_000;
+export const EXIT_TIMEOUT_MS = 5_000;
 
 export function waitForSpawn(
   child: ChildProcessWithoutNullStreams,
