@@ -79,7 +79,7 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
     disposing = (async () => {
       try {
         const results = await Promise.allSettled([
-          (async () => runner.exit())(),
+          runner.exit(),
           watcher?.close(),
           builder.dispose(),
         ]);
@@ -124,14 +124,17 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
     if (disposing)
       return disposing;
 
-    const onZoteroExit = (): void => {
-      if (disposing)
-        return;
-      logger.info("Zotero terminated.");
-      void dispose().catch(() => {});
-    };
-    runner.process?.on("exit", onZoteroExit);
-    runner.process?.on("close", onZoteroExit);
+    void runner.waitForExit().then(
+      () => {
+        logger.info("Zotero terminated.");
+        void dispose().catch(() => {});
+      },
+      (error) => {
+        process.exitCode = 1;
+        logger.error(error);
+        void dispose().catch(() => {});
+      },
+    );
 
     watcher = watch(
       [...ctx.config.source],

@@ -1,6 +1,84 @@
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { Buffer } from "node:buffer";
 import { execSync } from "node:child_process";
+import process from "node:process";
 import { isLinux, isMacOS, isWindows } from "std-env";
+
+const DEFAULT_PID_POLL_INTERVAL_MS = 250;
+
+export const GRACEFUL_QUIT_TIMEOUT_MS = 15_000;
+export const KILL_TIMEOUT_MS = 5_000;
+
+export function waitForSpawn(
+  child: ChildProcessWithoutNullStreams,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    function cleanup(): void {
+      child.off("spawn", onSpawn);
+      child.off("error", onError);
+    }
+    function onSpawn(): void {
+      cleanup();
+      resolve();
+    }
+    function onError(error: Error): void {
+      cleanup();
+      reject(error);
+    }
+
+    child.once("spawn", onSpawn);
+    child.once("error", onError);
+  });
+}
+
+export interface WaitForPidExitOptions {
+  intervalMs?: number;
+  timeoutMs?: number;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** Check whether a PID exists (ESRCH = missing, EPERM = exists elsewhere). */
+export function isPidRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ESRCH")
+      return false;
+    if (code === "EPERM")
+      return true;
+    throw error;
+  }
+}
+
+export async function waitForPidExit(
+  pid: number,
+  options: WaitForPidExitOptions = {},
+): Promise<void> {
+  const intervalMs = options.intervalMs ?? DEFAULT_PID_POLL_INTERVAL_MS;
+  const timeoutMs = options.timeoutMs;
+  const startedAt = Date.now();
+
+  while (isPidRunning(pid)) {
+    if (timeoutMs !== undefined) {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= timeoutMs) {
+        throw new Error(
+          `Timed out after ${timeoutMs}ms waiting for process ${pid} to exit.`,
+        );
+      }
+      await sleep(Math.min(intervalMs, timeoutMs - elapsed));
+    }
+    else {
+      await sleep(intervalMs);
+    }
+  }
+}
 
 /** Escape a literal string for use inside an ERE (pgrep -f pattern). */
 function escapeRegExp(value: string): string {

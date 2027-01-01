@@ -87,10 +87,17 @@ export class RemoteFirefox {
     return client;
   }
 
-  async connect(port: number): Promise<MessagingClient> {
+  /** Retry RDP connection while Zotero starts; `shouldAbort` stops early. */
+  async connect(
+    port: number,
+    shouldAbort?: () => boolean,
+  ): Promise<MessagingClient> {
     let lastError;
 
     for (const _ of Array.from({ length: MAX_RETRIES })) {
+      if (shouldAbort?.())
+        throw new Error("Zotero startup aborted");
+
       try {
         this.client = this.createClient();
         await this.client.connect(port);
@@ -99,6 +106,8 @@ export class RemoteFirefox {
       catch (error: any) {
         logger.debug("Failed to connecte to RDP client, retry...");
         if (isErrorWithCode("ECONNREFUSED", error)) {
+          if (shouldAbort?.())
+            throw new Error("Zotero startup aborted");
           await new Promise(resolve => setTimeout(resolve, RETRY_INTERVAL));
           lastError = error;
         }
@@ -114,6 +123,73 @@ export class RemoteFirefox {
 
   disconnect(): void {
     this.client.disconnect();
+  }
+
+  /** Read the verified Zotero PID and console actor from RDP. */
+  async getMainProcessInfo(): Promise<{ pid: number; consoleActor: string }> {
+    let rootResponse: any;
+    try {
+      rootResponse = await this.client.request({
+        to: "root",
+        type: "getProcess",
+        id: 0,
+      });
+    }
+    catch (err) {
+      const message = requestErrorToMessage(err);
+      throw new Error(`Remote Firefox: getProcess() error: ${message}`);
+    }
+
+    const descriptorActor = rootResponse?.processDescriptor?.actor;
+    if (typeof descriptorActor !== "string" || descriptorActor.length === 0) {
+      throw new Error(
+        "Remote Firefox: getProcess() did not return a parent process descriptor actor.",
+      );
+    }
+
+    let targetResponse: any;
+    try {
+      targetResponse = await this.client.request({
+        to: descriptorActor,
+        type: "getTarget",
+      });
+    }
+    catch (err) {
+      const message = requestErrorToMessage(err);
+      throw new Error(`Remote Firefox: getTarget() error: ${message}`);
+    }
+
+    const process = targetResponse?.process;
+    const pid = process?.processID;
+    const consoleActor = process?.consoleActor;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+      throw new Error(
+        "Remote Firefox: parent process target did not report a valid processID.",
+      );
+    }
+    if (typeof consoleActor !== "string" || consoleActor.length === 0) {
+      throw new Error(
+        "Remote Firefox: parent process target did not report a console actor.",
+      );
+    }
+
+    return { pid, consoleActor };
+  }
+
+  /** Ask the Zotero parent process to quit via RDP. */
+  async requestGracefulQuit(): Promise<void> {
+    const { consoleActor } = await this.getMainProcessInfo();
+    try {
+      await this.client.request({
+        to: consoleActor,
+        type: "evaluateJSAsync",
+        text: "Services.startup.quit(Services.startup.eAttemptQuit)",
+      });
+    }
+    catch (err) {
+      const message = requestErrorToMessage(err);
+      throw new Error(`Remote Firefox: evaluateJSAsync() error: ${message}`);
+    }
   }
 
   private async addonRequest(addon: any, request: string) {
