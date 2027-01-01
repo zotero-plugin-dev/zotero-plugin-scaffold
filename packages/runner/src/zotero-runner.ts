@@ -412,9 +412,10 @@ export class ZoteroRunner {
    *
    * After startup has been verified, `exit()` asks the verified process to quit
    * gracefully, then kills that pid and waits before falling back to stopping
-   * processes by profile path. Before verification, `exit()` only stops the
-   * spawned launcher; the profile fallback is intentionally skipped there so
-   * an unrelated Zotero using the same profile is never touched.
+   * processes by profile path. Before verification, `exit()` stops the spawned
+   * launcher and falls back to killing processes by profile path when launch
+   * has started, because the launcher may have already handed off to the real
+   * Zotero process.
    */
   public exit(): Promise<void> {
     if (this.closePromise)
@@ -428,6 +429,8 @@ export class ZoteroRunner {
     if (pid === undefined) {
       this.remoteFirefox.disconnect();
       this.process?.kill();
+      if (this.process?.pid !== undefined)
+        killZoteroByProfile(this.options.profile.path);
       return;
     }
 

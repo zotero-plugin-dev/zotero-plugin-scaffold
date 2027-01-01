@@ -386,7 +386,7 @@ describe("zoteroRunner.close", () => {
     await expect(runner.run()).rejects.toThrow("cannot be restarted after exit()");
   });
 
-  it("aborts an in-flight startup when exit() is called, kills the launcher, and skips profile fallback", async () => {
+  it("aborts an in-flight startup when exit() is called and kills the spawned Zotero", async () => {
     const profilePath = join(root, "profile");
     const { runner, remote } = createRunner(profilePath);
     skipProfileSetup(runner);
@@ -412,7 +412,7 @@ describe("zoteroRunner.close", () => {
     await expect(closing).resolves.toBeUndefined();
     expect(child.kill).toHaveBeenCalled();
     expect(remote.requestGracefulQuit).not.toHaveBeenCalled();
-    expect(killZoteroByProfileMock).not.toHaveBeenCalled();
+    expect(killZoteroByProfileMock).toHaveBeenCalledWith(profilePath);
     expect(remote.disconnect).toHaveBeenCalledTimes(2);
     expect(runner.pid).toBeUndefined();
   });
