@@ -57,6 +57,7 @@ export class TestHttpReporter {
   private _port?: number;
   public passed: number = 0;
   public failed: number = 0;
+  public complete: boolean = false;
 
   constructor() { }
 
@@ -125,6 +126,7 @@ export class TestHttpReporter {
         logger.log(data);
         break;
       case "start":
+        this.complete = false;
         logger.newLine();
         break;
       case "suite":
@@ -164,6 +166,7 @@ export class TestHttpReporter {
       case "suite end":
         break;
       case "end":
+        this.complete = true;
         this.passed = data.passed;
         this.failed = data.failed;
 
