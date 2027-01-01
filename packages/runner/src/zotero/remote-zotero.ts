@@ -87,12 +87,7 @@ export class RemoteFirefox {
     return client;
   }
 
-  /**
-   * Connect to RDP, retrying while Zotero starts.
-   *
-   * `shouldAbort` stops the retry loop when the runner is closed during
-   * startup, instead of waiting through all `MAX_RETRIES`.
-   */
+  /** Retry RDP connection while Zotero starts; `shouldAbort` stops early. */
   async connect(
     port: number,
     shouldAbort?: () => boolean,
@@ -130,13 +125,7 @@ export class RemoteFirefox {
     this.client.disconnect();
   }
 
-  /**
-   * Read the PID of the process serving the root target.
-   *
-   * Remote debugging can connect to a content process; only the parent
-   * process descriptor identifies the actual Zotero process started by the
-   * launcher (and the console actor used to ask it to quit).
-   */
+  /** Read the verified Zotero PID and console actor from RDP. */
   async getMainProcessInfo(): Promise<{ pid: number; consoleActor: string }> {
     let rootResponse: any;
     try {
@@ -187,9 +176,7 @@ export class RemoteFirefox {
     return { pid, consoleActor };
   }
 
-  /**
-   * Ask the Zotero parent process to shut down through its remote console.
-   */
+  /** Ask the Zotero parent process to quit via RDP. */
   async requestGracefulQuit(): Promise<void> {
     const { consoleActor } = await this.getMainProcessInfo();
     try {

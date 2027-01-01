@@ -96,14 +96,9 @@ export class ZoteroRunner {
   private remoteFirefox = new RemoteFirefox();
   /** Installed temporary addon ids keyed by resolved source dir, as reported by RDP. */
   private pluginAddonIds = new Map<string, string>();
-  /**
-   * The spawned Zotero launcher, once `run()` has started it.
-   *
-   * On macOS the launcher exits after re-executing Zotero, so this child's
-   * pid/exit events do not identify or bound the actual Zotero instance.
-   */
+  /** The spawned Zotero process, once `run()` has started it. */
   public process?: ChildProcessWithoutNullStreams;
-  /** The verified Zotero process id reported by the remote debugger. */
+  /** Zotero parent process id reported by RDP. */
   public pid?: number;
   /** Which Zotero this runner will start, and what its install says about itself. */
   public readonly binaryInfo: ZoteroBinaryInfo;
@@ -408,14 +403,12 @@ export class ZoteroRunner {
   }
 
   /**
-   * Stop the Zotero instance started by this runner.
+   * Stop the Zotero instance this runner started.
    *
-   * After startup has been verified, `exit()` asks the verified process to quit
-   * gracefully, then kills that pid and waits before falling back to stopping
-   * processes by profile path. Before verification, `exit()` stops the spawned
-   * launcher and falls back to killing processes by profile path when launch
-   * has started, because the launcher may have already handed off to the real
-   * Zotero process.
+   * The spawned process is only Zotero's bootstrap launcher: it re-executes
+   * Zotero under a new PID and exits, so `this.process.pid` does not identify
+   * the live instance. Stop by profile instead — this also avoids taking down
+   * sibling instances of parallel projects.
    */
   public exit(): Promise<void> {
     if (this.closePromise)
@@ -472,14 +465,14 @@ export class ZoteroRunner {
 
   /**
    * True if a Zotero process using this runner's profile is still running.
+   * Instance-level wrapper over `isZoteroRunningByProfile`: callers that
+   * hold a runner should use this instead of re-deriving the profile path.
    */
   public isRunning(): boolean {
     return isZoteroRunningByProfile(this.options.profile.path);
   }
 
-  /**
-   * Wait until the verified Zotero process has exited.
-   */
+  /** Wait for the verified Zotero process to exit. */
   public async waitForExit(): Promise<void> {
     if (this.pid === undefined) {
       throw new Error(

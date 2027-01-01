@@ -40,12 +40,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/**
- * Probe a PID without delivering a signal.
- *
- * ESRCH means the process does not exist. EPERM still proves that it exists,
- * but belongs to another user.
- */
+/** Check whether a PID exists (ESRCH = missing, EPERM = exists elsewhere). */
 export function isPidRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
