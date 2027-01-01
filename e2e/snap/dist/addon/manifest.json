@@ -7,7 +7,7 @@
       "id": "scaffold-fixture@example.com",
       "update_url": "https://github.com/zotero-plugin-dev/zotero-plugin-scaffold/releases/download/release/update.json",
       "strict_min_version": "6.999",
-      "strict_max_version": "8.*"
+      "strict_max_version": "11.*"
     }
   },
   "version": "<version>"
