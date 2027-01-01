@@ -72,15 +72,31 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
     settleRun = resolve;
   });
 
-  async function dispose(): Promise<void> {
-    disposing ??= (async () => {
-      await watcher?.close();
-      watcher = undefined;
+  function dispose(): Promise<void> {
+    if (disposing)
+      return disposing;
 
-      runner.exit();
-
-      await builder.dispose();
-      settleRun();
+    disposing = (async () => {
+      try {
+        const results = await Promise.allSettled([
+          (async () => runner.exit())(),
+          watcher?.close(),
+          builder.dispose(),
+        ]);
+        const errors = results
+          .filter((result): result is PromiseRejectedResult => result.status === "rejected")
+          .map(result => result.reason);
+        if (errors.length > 0) {
+          process.exitCode = 1;
+          for (const error of errors)
+            logger.error(error);
+          throw errors[0];
+        }
+      }
+      finally {
+        watcher = undefined;
+        settleRun();
+      }
     })();
 
     return disposing;
@@ -100,11 +116,19 @@ export async function createDevServer(ctx: DevServerContext): Promise<DevServer>
       await ctx.hooks.callHook("serve:prebuild", ctx);
     }
 
+    if (disposing)
+      return disposing;
+
     await runner.run();
 
+    if (disposing)
+      return disposing;
+
     const onZoteroExit = (): void => {
+      if (disposing)
+        return;
       logger.info("Zotero terminated.");
-      void dispose();
+      void dispose().catch(() => {});
     };
     runner.process?.on("exit", onZoteroExit);
     runner.process?.on("close", onZoteroExit);
