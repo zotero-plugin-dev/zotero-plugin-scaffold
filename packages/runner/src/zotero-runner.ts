@@ -11,10 +11,9 @@ import { findZoteroBinary, validateZoteroBinary, zoteroBinaryCandidates, zoteroN
 import { captureOutputToLogFiles } from "./zotero/log.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
 import {
-  GRACEFUL_QUIT_TIMEOUT_MS,
+  EXIT_TIMEOUT_MS,
   isPidRunning,
   isZoteroRunningByProfile,
-  KILL_TIMEOUT_MS,
   killZoteroByProfile,
   waitForPidExit,
   waitForSpawn,
@@ -434,7 +433,7 @@ export class ZoteroRunner {
 
     try {
       await this.remoteFirefox.requestGracefulQuit();
-      await waitForPidExit(pid, { timeoutMs: GRACEFUL_QUIT_TIMEOUT_MS });
+      await waitForPidExit(pid, { timeoutMs: EXIT_TIMEOUT_MS });
       return;
     }
     catch {
@@ -449,7 +448,7 @@ export class ZoteroRunner {
 
     try {
       process.kill(pid);
-      await waitForPidExit(pid, { timeoutMs: KILL_TIMEOUT_MS });
+      await waitForPidExit(pid, { timeoutMs: EXIT_TIMEOUT_MS });
       return;
     }
     catch {
@@ -460,7 +459,7 @@ export class ZoteroRunner {
       return;
 
     killZoteroByProfile(this.options.profile.path);
-    await waitForPidExit(pid, { timeoutMs: KILL_TIMEOUT_MS });
+    await waitForPidExit(pid, { timeoutMs: EXIT_TIMEOUT_MS });
   }
 
   /**
