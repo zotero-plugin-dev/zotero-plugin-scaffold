@@ -416,9 +416,6 @@ importers:
 
   packages/releaser:
     dependencies:
-      '@zotero-plugin/core':
-        specifier: workspace:*
-        version: link:../core
       '@zotero-plugin/utils':
         specifier: workspace:*
         version: link:../utils
@@ -441,6 +438,9 @@ importers:
       '@types/node':
         specifier: catalog:dev
         version: 26.6.12
+      '@zotero-plugin/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/runner:
     dependencies:
@@ -515,9 +515,6 @@ importers:
       '@vitest/spy':
         specifier: 'catalog:'
         version: 5.1.2
-      '@zotero-plugin/core':
-        specifier: workspace:*
-        version: link:../core
       '@zotero-plugin/utils':
         specifier: workspace:*
         version: link:../utils
@@ -543,6 +540,9 @@ importers:
       '@types/node':
         specifier: catalog:dev
         version: 26.6.12
+      '@zotero-plugin/core':
+        specifier: workspace:*
+        version: link:../core
       mocha:
         specifier: 'catalog:'
         version: 12.0.3
