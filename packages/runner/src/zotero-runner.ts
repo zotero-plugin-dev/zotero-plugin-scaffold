@@ -10,7 +10,15 @@ import { PrefsManager } from "./prefs-manager.js";
 import { findZoteroBinary, validateZoteroBinary, zoteroBinaryCandidates, zoteroNotFoundMessage } from "./zotero/binary-locator.js";
 import { captureOutputToLogFiles } from "./zotero/log.js";
 import { prefs as defaultPrefs } from "./zotero/preference.js";
-import { GRACEFUL_QUIT_TIMEOUT_MS, isPidRunning, isZoteroRunningByProfile, KILL_TIMEOUT_MS, killZoteroByProfile, waitForPidExit, waitForSpawn } from "./zotero/process-control.js";
+import {
+  GRACEFUL_QUIT_TIMEOUT_MS,
+  isPidRunning,
+  isZoteroRunningByProfile,
+  KILL_TIMEOUT_MS,
+  killZoteroByProfile,
+  waitForPidExit,
+  waitForSpawn,
+} from "./zotero/process-control.js";
 import { findFreeTcpPort, RemoteFirefox } from "./zotero/remote-zotero.js";
 
 /** An entry of Zotero's extensions.json (the fields this runner touches). */
@@ -402,9 +410,9 @@ export class ZoteroRunner {
   /**
    * Stop the Zotero instance started by this runner.
    *
-   * After startup has been verified, close asks the verified process to quit
+   * After startup has been verified, `exit()` asks the verified process to quit
    * gracefully, then kills that pid and waits before falling back to stopping
-   * processes by profile path. Before verification, close only stops the
+   * processes by profile path. Before verification, `exit()` only stops the
    * spawned launcher; the profile fallback is intentionally skipped there so
    * an unrelated Zotero using the same profile is never touched.
    */
@@ -412,19 +420,17 @@ export class ZoteroRunner {
     if (this.closePromise)
       return this.closePromise;
 
-    const pid = this.pid;
-    this.closePromise = pid === undefined
-      ? this.closeBeforeVerified()
-      : this.closeVerifiedInstance(pid);
+    this.closePromise = this.stopInstance(this.pid);
     return this.closePromise;
   }
 
-  private async closeBeforeVerified(): Promise<void> {
-    this.remoteFirefox.disconnect();
-    this.process?.kill();
-  }
+  private async stopInstance(pid: number | undefined): Promise<void> {
+    if (pid === undefined) {
+      this.remoteFirefox.disconnect();
+      this.process?.kill();
+      return;
+    }
 
-  private async closeVerifiedInstance(pid: number): Promise<void> {
     if (!isPidRunning(pid)) {
       this.remoteFirefox.disconnect();
       return;

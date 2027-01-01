@@ -187,6 +187,16 @@ describe("remoteFirefox.connect", () => {
 });
 
 describe("remoteFirefox main process helpers", () => {
+  const descriptorResponse = {
+    processDescriptor: { actor: "descriptor1" },
+  };
+  const mainProcessResponse = {
+    process: {
+      processID: 4321,
+      consoleActor: "console1",
+    },
+  };
+
   function createRemoteWithRequest(
     request: (props: any) => Promise<any>,
   ): RemoteFirefox {
@@ -201,17 +211,10 @@ describe("remoteFirefox main process helpers", () => {
     const request = vi.fn(async (props: any) => {
       if (props.to === "root" && props.type === "getProcess") {
         expect(props.id).toBe(0);
-        return {
-          processDescriptor: { actor: "descriptor1" },
-        };
+        return descriptorResponse;
       }
       if (props.to === "descriptor1" && props.type === "getTarget") {
-        return {
-          process: {
-            processID: 4321,
-            consoleActor: "console1",
-          },
-        };
+        return mainProcessResponse;
       }
       throw new Error("unexpected request");
     });
@@ -227,9 +230,7 @@ describe("remoteFirefox main process helpers", () => {
   it("rejects a getTarget response without a valid pid", async () => {
     const remote = createRemoteWithRequest(async (props: any) => {
       if (props.type === "getProcess") {
-        return {
-          processDescriptor: { actor: "descriptor1" },
-        };
+        return descriptorResponse;
       }
       return {
         process: { consoleActor: "console1" },
@@ -242,17 +243,10 @@ describe("remoteFirefox main process helpers", () => {
   it("asks the parent process console to quit gracefully", async () => {
     const request = vi.fn(async (props: any) => {
       if (props.type === "getProcess") {
-        return {
-          processDescriptor: { actor: "descriptor1" },
-        };
+        return descriptorResponse;
       }
       if (props.type === "getTarget") {
-        return {
-          process: {
-            processID: 4321,
-            consoleActor: "console1",
-          },
-        };
+        return mainProcessResponse;
       }
       if (props.type === "evaluateJSAsync") {
         expect(props.to).toBe("console1");

@@ -36,10 +36,6 @@ export interface WaitForPidExitOptions {
   timeoutMs?: number;
 }
 
-function errorCode(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException | undefined)?.code;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -56,7 +52,7 @@ export function isPidRunning(pid: number): boolean {
     return true;
   }
   catch (error) {
-    const code = errorCode(error);
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code === "ESRCH")
       return false;
     if (code === "EPERM")

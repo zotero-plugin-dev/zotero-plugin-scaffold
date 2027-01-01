@@ -268,7 +268,6 @@ describe("zoteroRunner.close", () => {
     const closing = runner.exit();
 
     expect(runner.exit()).toBe(closing);
-    expect(runner.exit()).toBe(closing);
     await closing;
 
     expect(remote.requestGracefulQuit).toHaveBeenCalledOnce();
@@ -303,16 +302,12 @@ describe("zoteroRunner.close", () => {
     vi.useFakeTimers();
     const { profilePath, remote, runner } = await startVerifiedRunner();
     let alive = true;
-    const kill = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
-      if (signal === 0) {
-        if (alive)
-          return true;
-        const error = new Error("no such process") as NodeJS.ErrnoException;
-        error.code = "ESRCH";
-        throw error;
-      }
-      throw new Error(`cannot kill ${pid}`);
-    }) as typeof process.kill);
+    const kill = mockPidProbe(
+      () => alive,
+      (pid) => {
+        throw new Error(`cannot kill ${pid}`);
+      },
+    );
     killZoteroByProfileMock.mockImplementation(() => {
       alive = false;
     });
@@ -362,7 +357,6 @@ describe("zoteroRunner.close", () => {
     vi.useFakeTimers();
     const { profilePath, remote, runner } = await startVerifiedRunner();
     mockPidProbe(() => true);
-    killZoteroByProfileMock.mockImplementation(() => {});
 
     const closing = runner.exit();
     const outcome = closing.then(
