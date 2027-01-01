@@ -181,8 +181,7 @@ describe("package: tarball", () => {
       && !file.startsWith("dist/")
       && file !== "package.json"
       && file !== "README.md"
-      && file !== "LICENSE",
-    );
+      && file !== "LICENSE");
 
     expect(unexpected).toEqual([]);
   });
