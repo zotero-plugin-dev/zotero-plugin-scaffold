@@ -47,7 +47,7 @@ catalog:
 
 catalogs:
   dev:
-    "@antfu/eslint-config": ^10.0.0
+    "@antfu/eslint-config": ^11.0.0
     "@commander-js/extra-typings": ^15.1.0
     "@shikijs/vitepress-twoslash": ^4.6.1
     "@types/node": ^26.6.12
