@@ -39,8 +39,10 @@
   "engines": {
     "node": ">=22.8.0"
   },
+  "peerDependencies": {
+    "@zotero-plugin/core": "workspace:*"
+  },
   "dependencies": {
-    "@zotero-plugin/core": "workspace:*",
     "@zotero-plugin/utils": "workspace:*",
     "bumpp": "catalog:",
     "es-toolkit": "catalog:",
@@ -49,7 +51,8 @@
     "tinyglobby": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "catalog:dev"
+    "@types/node": "catalog:dev",
+    "@zotero-plugin/core": "workspace:*"
   },
   "directories": {
     "lib": "dist"
