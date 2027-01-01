@@ -67,7 +67,7 @@ describe("build", () => {
       "https://github.com/zotero-plugin-dev/zotero-plugin-scaffold/releases/download/release/update.json",
     );
     expect(manifest.applications.zotero.strict_min_version).toBe("6.999");
-    expect(manifest.applications.zotero.strict_max_version).toBe("8.*");
+    expect(manifest.applications.zotero.strict_max_version).toBe("11.*");
   });
 
   it("prefixes locale file names and messages, and rewrites the xhtml references", async () => {
