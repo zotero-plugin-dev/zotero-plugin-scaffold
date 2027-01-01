@@ -8,7 +8,7 @@
       "id": "scaffold-playground@example.com",
       "update_url": "https://example.com/update.json",
       "strict_min_version": "6.999",
-      "strict_max_version": "8.*"
+      "strict_max_version": "11.*"
     }
   }
 }
