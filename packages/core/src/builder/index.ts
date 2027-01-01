@@ -124,8 +124,7 @@ export async function createBuilder(ctx: BuilderContext): Promise<Builder> {
       return enqueue(async () =>
         changedFile && isScriptFile(changedFile)
           ? await bundle()
-          : await build(),
-      );
+          : await build());
     },
 
     async dispose() {
