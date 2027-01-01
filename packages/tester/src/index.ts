@@ -61,19 +61,36 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
     settleRun = resolve;
   });
 
-  async function dispose(): Promise<void> {
+  function dispose(): Promise<void> {
     disposing ??= (async () => {
-      await watcher?.close();
-      watcher = undefined;
+      try {
+        reporter.stop();
 
-      reporter.stop();
+        if (!reporter.complete || reporter.failed !== 0 || reporter.passed <= 0)
+          process.exitCode = 1;
 
-      await testBundler.dispose();
+        const results = await Promise.allSettled([
+          (async () => zotero.exit())(),
+          watcher?.close(),
+          testBundler.dispose(),
+          builder.dispose(),
+        ]);
+        watcher = undefined;
 
-      zotero.exit();
+        const errors = results
+          .filter((result): result is PromiseRejectedResult => result.status === "rejected")
+          .map(result => result.reason);
 
-      await builder.dispose();
-      settleRun();
+        if (errors.length > 0) {
+          process.exitCode = 1;
+          for (const error of errors)
+            logger.error(error);
+          throw errors[0];
+        }
+      }
+      finally {
+        settleRun();
+      }
     })();
 
     return disposing;
@@ -107,12 +124,21 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
 
     await zotero.run();
 
-    zotero.process?.on("close", () => {
+    if (disposing)
+      return disposing;
+
+    const onZoteroClose = (): void => {
+      if (disposing)
+        return;
       logger.info("Zotero terminated.");
-      void dispose();
-    });
+      void dispose().catch(() => {});
+    };
+    zotero.process?.on("close", onZoteroClose);
 
     await ctx.hooks.callHook("test:run", ctx);
+
+    if (disposing)
+      return disposing;
 
     if (ctx.config.test.watch) {
       watcher = watch(
@@ -151,8 +177,6 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
     }
 
     await settled;
-
-    process.exitCode = reporter.failed ? 1 : 0;
   }
 
   return { run, dispose };
