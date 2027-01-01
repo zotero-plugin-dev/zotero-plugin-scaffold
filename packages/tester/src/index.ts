@@ -70,7 +70,7 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
           process.exitCode = 1;
 
         const results = await Promise.allSettled([
-          (async () => zotero.exit())(),
+          zotero.close(),
           watcher?.close(),
           testBundler.dispose(),
           builder.dispose(),
@@ -127,13 +127,17 @@ export async function createTester(ctx: TestContext): Promise<Tester> {
     if (disposing)
       return disposing;
 
-    const onZoteroClose = (): void => {
-      if (disposing)
-        return;
-      logger.info("Zotero terminated.");
-      void dispose().catch(() => {});
-    };
-    zotero.process?.on("close", onZoteroClose);
+    void zotero.waitForExit().then(
+      () => {
+        logger.info("Zotero terminated.");
+        void dispose().catch(() => {});
+      },
+      (error) => {
+        process.exitCode = 1;
+        logger.error(error);
+        void dispose().catch(() => {});
+      },
+    );
 
     await ctx.hooks.callHook("test:run", ctx);
 
