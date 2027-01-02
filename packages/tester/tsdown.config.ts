@@ -10,6 +10,8 @@ const require = createRequire(import.meta.url);
 export default defineConfig({
   entry: [
     "./src/index.ts",
+    // Lightweight config parts for the configuration loader (`./config`)
+    "./src/config.ts",
     // Public facade, re-exported by scaffold as `zotero-plugin-scaffold/test`
     "./src/api/index.ts",
     // Target of the esbuild onResolve redirect (internal, see `exports`)

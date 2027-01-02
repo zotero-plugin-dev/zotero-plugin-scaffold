@@ -6,9 +6,6 @@ import process from "node:process";
 import { logger } from "@zotero-plugin/utils";
 import { Command as Commander } from "commander";
 import { name, version } from "../package.json" with { type: "json" };
-import { checkGitIgnore } from "./gitignore.js";
-import { createBuilder, createDevServer, createReleaser, createTester } from "./index.js";
-import { loadConfig } from "./load-config.js";
 import { updateNotifier } from "./updater.js";
 
 async function main(presetCommand?: string) {
@@ -41,6 +38,7 @@ async function main(presetCommand?: string) {
     .option("--dist <dir>", "The relative path for the new output directory (default: build)")
     .action(async (options) => {
       process.env.NODE_ENV = options.dev ? "development" : "production";
+      const { createBuilder } = await import("@zotero-plugin/core");
       await runCommand(createBuilder, {
         dist: options.dist,
       });
@@ -59,6 +57,7 @@ async function main(presetCommand?: string) {
     //   "skip building website before deploy it (default: false)",
     // )
     .action(async (_options) => {
+      const { createDevServer } = await import("@zotero-plugin/core");
       await runCommand(createDevServer, {});
     });
 
@@ -70,6 +69,7 @@ async function main(presetCommand?: string) {
     .option("--no-watch", "Exit the test suite after all tests have run")
     .action(async (filters: string[], options) => {
       process.env.NODE_ENV = "test";
+      const { createTester } = await import("@zotero-plugin/tester");
       await runCommand(createTester, {
         test: {
           abortOnFail: options.abortOnFail,
@@ -95,6 +95,7 @@ async function main(presetCommand?: string) {
     .option("-y, --yes", "Skip confirmation")
     .action(async (version, options) => {
       process.env.NODE_ENV = "production";
+      const { createReleaser } = await import("@zotero-plugin/releaser");
       await runCommand(createReleaser, {
         release: {
           bumpp: {
@@ -128,6 +129,8 @@ export async function runCommand<TCommand extends Command>(
   create: CommandFactory<TCommand, Context>,
   config: UserConfig,
 ): Promise<void> {
+  // Keep the config loader lazy: no-op paths must not pay for c12/es-toolkit.
+  const { loadConfig } = await import("./load-config.js");
   const ctx = await loadConfig(config);
   const command = await create(ctx);
   const dispose = command.dispose?.bind(command);
@@ -161,8 +164,9 @@ export async function runCommand<TCommand extends Command>(
  */
 export default async function mainWithErrorHandler(presetCommand?: string): Promise<void> {
   main(presetCommand)
-    .then(() => {
-      checkGitIgnore();
+    .then(async () => {
+      const { checkGitIgnore } = await import("./gitignore.js");
+      await checkGitIgnore();
     })
     .catch(onError);
 
