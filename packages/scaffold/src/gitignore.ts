@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { BASE_DIR } from "@zotero-plugin/core";
 import { logger } from "@zotero-plugin/utils";
+
+// Keep this module light: it runs on no-op CLI paths, so it must not import
+// `@zotero-plugin/core` (and its runtime graph). Keep in sync with core's
+// `BASE_DIR` constant.
+const BASE_DIR = ".scaffold";
 
 export async function checkGitIgnore(): Promise<void> {
   if (!existsSync(".git"))
